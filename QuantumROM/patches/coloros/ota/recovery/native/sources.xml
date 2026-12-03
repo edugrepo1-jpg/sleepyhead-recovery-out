@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest>
+  <remote name="sleepyhead-device" fetch="https://github.com/" />
+  <!-- Galaxy recovery uses the Samsung kernel and a Linux runner. -->
+  <remove-project path="kernel/prebuilts/6.1/arm64" optional="true" />
+  <remove-project path="kernel/prebuilts/6.6/arm64" optional="true" />
+  <remove-project path="kernel/prebuilts/6.12/arm64" optional="true" />
+  <remove-project path="kernel/prebuilts/common-modules/trusty/6.6/arm64" optional="true" />
+  <remove-project path="kernel/prebuilts/common-modules/trusty/6.12/arm64" optional="true" />
+  <remove-project path="prebuilts/bazel/darwin-x86_64" optional="true" />
+  <remove-project path="test/app_compat/csuite" optional="true" />
+  <remove-project path="test/dittosuite" optional="true" />
+  <remove-project path="test/robolectric-extensions" optional="true" />
+  <remove-project path="test/vts" optional="true" />
+  <remove-project path="test/vts-testcase/hal" optional="true" />
+  <!-- Certification suites, virtual devices and their kernel images are outside the Galaxy recovery build. -->
+  <remove-project path="cts" optional="true" />
+  <remove-project path="prebuilts/android-emulator" optional="true" />
+  <remove-project path="prebuilts/qemu-kernel" optional="true" />
+  <extend-project name="android_bootable_recovery" path="bootable/recovery"
+      revision="1cabc50919d2587ba986f679f946f52963130fc1" upstream="refs/heads/aera-16.0" />
+  <extend-project name="android_external_lvgl" path="external/lvgl"
+      revision="626794146201c14eb70e030ae188fcaa6c7d376f" upstream="refs/heads/aera-16.0" />
+  <extend-project name="android_vendor_recovery" path="vendor/recovery"
+      revision="0a060cf8c9d07961f3c468adb913b2997e7a390a" upstream="refs/heads/aera-16.0" />
+  <extend-project name="android_vendor_twrp" path="vendor/twrp"
+      revision="f2833af6d4bc986865979b2e7bd2da874bb9f0c1" upstream="refs/heads/aera-16.0" />
+  <project name="ExtremeXT/android_device_samsung_exynos990" path="device/samsung/exynos990"
+      remote="sleepyhead-device" revision="eb8805d3a76df92aa52b3b96bafcd1a07a06253f"
+      upstream="refs/heads/android-12.1" />
+</manifest>

@@ -1,0 +1,225 @@
+diff --git a/partitionmanager.cpp b/partitionmanager.cpp
+index d04b64a..ba7e972 100755
+--- a/partitionmanager.cpp
++++ b/partitionmanager.cpp
+@@ -1437,13 +1437,16 @@ int TWPartitionManager::Check_Backup_Name(const std::string& Backup_Name, bool D
+ 	// Check the backup name to ensure that it is the correct size and contains only valid characters
+ 	// and that a backup with that name doesn't already exist
+ 	char backup_name[MAX_BACKUP_NAME_LEN];
+-	char backup_loc[255], tw_image_dir[255];
+ 	int copy_size;
+ 	int index, cur_char;
+ 	string Backup_Loc;
+ 
+ 	copy_size = Backup_Name.size();
+ 	// Check size
++	if (Backup_Name.empty() || Backup_Name == "." || Backup_Name == "..") {
++		if (Display_Error) gui_err("Invalid backup name.");
++		return -3;
++	}
+ 	if (copy_size > MAX_BACKUP_NAME_LEN) {
+ 		if (Display_Error)
+ 			gui_err("backup_name_len=Backup name is too long.");
+@@ -1483,9 +1486,7 @@ int TWPartitionManager::Check_Backup_Name(const std::string& Backup_Name, bool D
+ 	if (Must_Be_Unique) {
+ 		// Check to make sure that a backup with this name doesn't already exist
+ 		DataManager::GetValue(TW_BACKUPS_FOLDER_VAR, Backup_Loc);
+-		strcpy(backup_loc, Backup_Loc.c_str());
+-		sprintf(tw_image_dir,"%s/%s", backup_loc, Backup_Name.c_str());
+-		if (TWFunc::Path_Exists(tw_image_dir)) {
++		if (TWFunc::Path_Exists(Backup_Loc + "/" + Backup_Name)) {
+ 			if (Display_Error)
+ 				gui_err("backup_name_exists=A backup with that name already exists!");
+ 
+@@ -1908,7 +1909,6 @@ bool TWPartitionManager::Restore_Partition(PartitionSettings *part_settings) {
+ 			part_settings->Part = *subpart;
+ 			if ((*subpart)->Is_SubPartition && (*subpart)->SubPartition_Of == parentPart->Mount_Point) {
+ 				part_settings->Part = (*subpart);
+-				part_settings->Part->Set_Backup_FileName(part_settings->Part->Backup_Name + "." + part_settings->Part->Current_File_System + ".win");
+ 				if (!(*subpart)->Restore(part_settings)) {
+ 					TWFunc::SetPerformanceMode(false);
+ 					return false;
+@@ -1977,7 +1977,7 @@ int TWPartitionManager::Run_Restore(const string& Restore_Name) {
+ 					gui_msg(Msg(msg::kWarning, "restore_system_context=Unable to get default context for {1} -- Android may not boot.")(Get_Android_Root_Path()));
+ 				}
+ 
+-				if (check_digest > 0 && !twrpDigestDriver::Check_Digest(Full_Filename))
++				if (check_digest > 0 && !twrpDigestDriver::Check_Digest(Full_Filename, true))
+ 					return false;
+ 				part_settings.partition_count++;
+ 				part_settings.total_restore_size += part_settings.Part->Get_Restore_Size(&part_settings);
+@@ -1988,7 +1988,12 @@ int TWPartitionManager::Run_Restore(const string& Restore_Name) {
+ 					for (subpart = Partitions.begin(); subpart != Partitions.end(); subpart++) {
+ 						part_settings.Part = *subpart;
+ 						if ((*subpart)->Is_SubPartition && (*subpart)->SubPartition_Of == parentPart->Mount_Point) {
+-							if (check_digest > 0 && !twrpDigestDriver::Check_Digest(Full_Filename))
++							if ((*subpart)->Backup_FileName.empty()) {
++								gui_err("Backup subpartition archive is missing.");
++								return false;
++							}
++							const string subpart_archive = part_settings.Backup_Folder + "/" + (*subpart)->Backup_FileName;
++							if (check_digest > 0 && !twrpDigestDriver::Check_Digest(subpart_archive, true))
+ 								return false;
+ 							part_settings.total_restore_size += (*subpart)->Get_Restore_Size(&part_settings);
+ 						}
+@@ -2049,10 +2054,13 @@ int TWPartitionManager::Run_Restore(const string& Restore_Name) {
+ }
+ 
+ void TWPartitionManager::Set_Restore_Files(string Restore_Name) {
++  DataManager::SetValue("tw_restore_list", "");
++  DataManager::SetValue("tw_restore_selected", "");
++  DataManager::SetValue("tw_restore_encrypted", 0);
++  DataManager::SetValue("tw_enable_adb_backup", 0);
++  for (auto* partition : Partitions) partition->Backup_FileName.clear();
+   if (TWFunc::Path_Exists(Restore_Name + "/.aera-incomplete")) {
+     gui_print("This computer backup did not complete. Create a complete backup before restoring.\n");
+-    DataManager::SetValue("tw_restore_list", "");
+-    DataManager::SetValue("tw_restore_selected", "");
+     return;
+   }
+ 	// Start with the default values
+@@ -2060,7 +2068,6 @@ void TWPartitionManager::Set_Restore_Files(string Restore_Name) {
+ 	bool get_date = true, check_encryption = true;
+ 	bool adbbackup = false;
+ 
+-	DataManager::SetValue("tw_restore_encrypted", 0);
+ 	if (twadbbu::Check_ADB_Backup_File(Restore_Name)) {
+ 		vector<string> adb_files;
+ 		adb_files = twadbbu::Get_ADB_Backup_Files(Restore_Name);
+@@ -2070,6 +2077,10 @@ void TWPartitionManager::Set_Restore_Files(string Restore_Name) {
+ 			std::string path = "/" + adb_restore_file.substr(0, pos);
+ 			Restore_List = path + ";";
+ 			TWPartition* Part = Find_Partition_By_Path(path);
++			if (Part == nullptr) {
++				gui_err("ADB backup contains an unknown partition.");
++				return;
++			}
+ 			Part->Backup_FileName = TWFunc::Get_Filename(adb_restore_file);
+ 			adbbackup = true;
+ 		}
+@@ -2094,23 +2105,12 @@ void TWPartitionManager::Set_Restore_Files(string Restore_Name) {
+ 			char* extn = NULL;
+ 			char* ptr;
+ 
+-			strcpy(str, de->d_name);
+-			if (strlen(str) <= 2)
++			const size_t length = strnlen(de->d_name, sizeof(str));
++			if (length == sizeof(str)) continue;
++			memcpy(str, de->d_name, length + 1);
++			if (length <= 2)
+ 				continue;
+ 
+-			if (get_date) {
+-				char file_path[255];
+-				struct stat st;
+-
+-				strcpy(file_path, Restore_Name.c_str());
+-				strcat(file_path, "/");
+-				strcat(file_path, str);
+-				stat(file_path, &st);
+-				string backup_date = ctime((const time_t*)(&st.st_mtime));
+-				DataManager::SetValue(TW_RESTORE_FILE_DATE, backup_date);
+-				get_date = false;
+-			}
+-
+ 			label = str;
+ 			ptr = label;
+ 			while (*ptr && *ptr != '.')	 ptr++;
+@@ -2134,9 +2134,16 @@ void TWPartitionManager::Set_Restore_Files(string Restore_Name) {
+ 			if (extnlength >= 3 && strncmp(extn, "win", 3) != 0) continue;
+ 			//if (extnlength == 6 && strncmp(extn, "win000", 6) != 0) continue;
+ 
++			const string filename = Restore_Name + "/" + de->d_name;
++			struct stat st{};
++			if (lstat(filename.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
++			if (get_date) {
++				char backup_date[26];
++				if (ctime_r(&st.st_mtime, backup_date) != nullptr)
++					DataManager::SetValue(TW_RESTORE_FILE_DATE, string(backup_date));
++				get_date = false;
++			}
+ 			if (check_encryption) {
+-				string filename = Restore_Name + "/";
+-				filename += de->d_name;
+ 				if (TWFunc::Get_File_Type(filename) == 2) {
+ 					LOGINFO("'%s' is encrypted\n", filename.c_str());
+ 					DataManager::SetValue("tw_restore_encrypted", 1);
+diff --git a/twrpDigestDriver.cpp b/twrpDigestDriver.cpp
+index 8c0a01e..453738d 100755
+--- a/twrpDigestDriver.cpp
++++ b/twrpDigestDriver.cpp
+@@ -35,7 +35,7 @@
+ 
+ std::vector<string> PartFilenames;
+ 
+-bool twrpDigestDriver::Check_File_Digest(const string& Filename) {
++bool twrpDigestDriver::Check_File_Digest(const string& Filename, bool required) {
+ 	twrpDigest *digest;
+ 	string digestfile = Filename, file_name = Filename;
+ 	string digest_str;
+@@ -72,6 +72,10 @@ bool twrpDigestDriver::Check_File_Digest(const string& Filename) {
+ 
+ 	if (!TWFunc::Path_Exists(digestfile)) {
+ 		delete digest;
++		if (required) {
++			gui_err("Backup checksum is missing.");
++			return false;
++		}
+ 		gui_msg(Msg(msg::kWarning, "no_digest=Skipping Digest check: no Digest file found"));
+ 		return true;
+ 	}
+@@ -104,26 +108,22 @@ bool twrpDigestDriver::Check_File_Digest(const string& Filename) {
+ 	return false;
+ }
+ 
+-bool twrpDigestDriver::Check_Digest(string Full_Filename) {
+-	char split_filename[512];
+-	int index = 0;
+-
++bool twrpDigestDriver::Check_Digest(string Full_Filename, bool required) {
+ 	sync();
+-	if (!TWFunc::Path_Exists(Full_Filename)) {
+-		// This is a split archive, we presume
+-		memset(split_filename, 0, sizeof(split_filename));
+-		while (index < 1000) {
+-			sprintf(split_filename, "%s%03i", Full_Filename.c_str(), index);
+-			if (!TWFunc::Path_Exists(split_filename))
+-				break;
+-				LOGINFO("split_filename: %s\n", split_filename);
+-				if (!Check_File_Digest(split_filename))
+-					return false;
+-				index++;
++	if (TWFunc::Path_Exists(Full_Filename)) {
++		return Check_File_Digest(Full_Filename, required);
++	}
++	for (int index = 0; index < 1000; ++index) {
++		char suffix[4];
++		snprintf(suffix, sizeof(suffix), "%03d", index);
++		const string split_filename = Full_Filename + suffix;
++		if (!TWFunc::Path_Exists(split_filename)) {
++			if (index == 0) gui_err("Backup archive is missing.");
++			return index != 0;
+ 		}
+-		return true;
++		if (!Check_File_Digest(split_filename, required)) return false;
+ 	}
+-	return Check_File_Digest(Full_Filename); // Single file archive
++	return true;
+ }
+ 
+ bool twrpDigestDriver::Write_Digest(string Full_Filename) {
+diff --git a/twrpDigestDriver.hpp b/twrpDigestDriver.hpp
+index c3e828c..33e5c79 100755
+--- a/twrpDigestDriver.hpp
++++ b/twrpDigestDriver.hpp
+@@ -24,8 +24,8 @@
+ class twrpDigestDriver {
+ public:
+ 
+-	static bool Check_File_Digest(const string& Filename);		//Check the digest of a TWRP partition backup
+-	static bool Check_Digest(string Full_Filename);				//Check to make sure the digest is correct
++	static bool Check_File_Digest(const string& Filename, bool required = false);		//Check the digest of a TWRP partition backup
++	static bool Check_Digest(string Full_Filename, bool required = false);				//Check to make sure the digest is correct
+ 	static bool Write_Digest(string Full_Filename);				//Write the digest to a file
+ 	static bool Make_Digest(string Full_Filename);				//Create the digest for a partition backup
+ 	static bool stream_file_to_digest(string filename, twrpDigest* digest); //Stream the file to twrpDigest

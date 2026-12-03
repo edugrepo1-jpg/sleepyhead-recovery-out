@@ -1,0 +1,82 @@
+:root {
+  --canvas: #fff;
+  --surface: #f8fbff;
+  --raised: #f0f7ff;
+  --line: #d6e4f5;
+  --text: #151321;
+  --muted: #405670;
+  --accent: #214b86;
+  --green: #166a49;
+  --red: #9b2435;
+  --amber: #92421b;
+  --hero-a: #cf5728;
+  --hero-b: #214b86;
+}
+
+body {
+  background:
+    radial-gradient(ellipse at 85% 0, #7ab9f31a, transparent 50%),
+    radial-gradient(ellipse at 10% 0, #ff9a6c14, transparent 48%),
+    var(--canvas);
+  min-height: 100vh;
+}
+
+header {
+  background: #ffffffde;
+  backdrop-filter: blur(16px) saturate(125%);
+}
+
+.wordmark {
+  background: linear-gradient(108deg, var(--hero-a), var(--hero-b));
+  background-clip: text;
+  color: transparent;
+}
+
+.device-line,
+.drop,
+dialog {
+  border-radius: 18px;
+}
+
+.drop,
+.status-symbol {
+  background: var(--raised);
+  border-color: var(--line);
+}
+
+button,
+input,
+select,
+.install-source {
+  border-radius: 12px;
+  background-color: var(--raised);
+}
+
+button.primary,
+button.primary:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+button,
+.drop {
+  transition: transform 180ms ease-out, background-color 180ms ease-out, border-color 180ms ease-out;
+}
+
+button:hover:not(:disabled),
+.drop:hover {
+  transform: translateY(-2px);
+}
+
+button:active:not(:disabled) {
+  transform: scale(.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  .drop {
+    transition: none;
+    transform: none !important;
+  }
+}

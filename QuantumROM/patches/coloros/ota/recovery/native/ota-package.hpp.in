@@ -1,0 +1,29 @@
+#pragma once
+
+#include <android-base/properties.h>
+#include <ziparchive/zip_archive.h>
+
+#include "sleepyhead-ota-descriptor.hpp"
+
+namespace sleepyhead {
+
+inline constexpr char kDescriptor[] = "META-INF/com/android/sleepyhead-recovery.json";
+inline constexpr char kTrustArchive[] = "/res/sleepyhead/otacerts.zip";
+
+inline bool IsManagedPath(std::string_view path) {
+  constexpr std::string_view staging = "/data/oplus_ota_package/sleepyhead/";
+  return path.substr(0, staging.size()) == staging || path == "@/cache/recovery/block.map";
+}
+
+inline bool CheckOtaTarget(ZipArchiveHandle archive, const ZipEntry64& descriptor) {
+  if (descriptor.uncompressed_length == 0 || descriptor.uncompressed_length > 512) return false;
+  std::string contents(descriptor.uncompressed_length, '\0');
+  if (ExtractToMemory(archive, &descriptor, reinterpret_cast<uint8_t*>(contents.data()),
+                      contents.size()) != 0) {
+    return false;
+  }
+  return MatchesOtaDescriptor(contents, "@TARGET@",
+                              android::base::GetProperty("ro.boot.em.model", ""));
+}
+
+}  // namespace sleepyhead
