@@ -65,6 +65,7 @@ jobs:
           fi
           cd "$android"
           "$RUNNER_TEMP/repo" init --depth=1 --partial-clone --clone-filter=blob:none \
+            --partial-clone-exclude=platform/prebuilts/rust \
             --no-tags --no-clone-bundle --no-use-superproject \
             --repo-rev=v2.58 -u https://github.com/AERA-Recovery/android_manifest.git -b aera-16.0
           git -C .repo/manifests fetch --depth=1 origin "$MANIFEST"
@@ -84,8 +85,12 @@ jobs:
             fi
           fi
           # Preserve enough space for the runner to report a failed sync.
-          setsid "$RUNNER_TEMP/repo" sync -c -j2 --no-tags --no-clone-bundle \
-            --no-manifest-update --optimized-fetch --retry-fetches=3 &
+          export android_repo="$RUNNER_TEMP/repo"
+          setsid bash -e -c '
+            options=(-c --no-tags --no-clone-bundle --no-manifest-update --optimized-fetch --retry-fetches=3)
+            "$android_repo" sync "${options[@]}" -j1 --fail-fast --verbose prebuilts/rust
+            "$android_repo" sync "${options[@]}" -j2
+          ' &
           sync_pid=$!
           while kill -0 "$sync_pid" 2>/dev/null; do
             read -r host_kib checkout_kib < <(df -Pk "$RUNNER_TEMP" "$PWD" | awk 'NR==2 {host=$4} NR==3 {print host, $4}')
@@ -99,8 +104,10 @@ jobs:
             fi
             sleep 10
           done
-          wait "$sync_pid"
+          sync_status=0
+          wait "$sync_pid" || sync_status=$?
           df -h "$RUNNER_TEMP" "$PWD"
+          exit "$sync_status"
 
       - name: Apply the native theme and build one Galaxy target
         run: |
