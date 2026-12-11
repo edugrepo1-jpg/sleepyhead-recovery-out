@@ -8,7 +8,7 @@
   <remove-project path="kernel/prebuilts/common-modules/trusty/6.6/arm64" optional="true" />
   <remove-project path="kernel/prebuilts/common-modules/trusty/6.12/arm64" optional="true" />
   <remove-project path="prebuilts/bazel/darwin-x86_64" optional="true" />
-  <remove-project path="test/app_compat/csuite" optional="true" />
+  <!-- Retain test/app_compat/csuite for the module type used by ART and WindowManager. -->
   <remove-project path="test/dittosuite" optional="true" />
   <remove-project path="test/robolectric-extensions" optional="true" />
   <remove-project path="test/vts" optional="true" />
