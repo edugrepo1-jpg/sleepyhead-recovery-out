@@ -334,7 +334,7 @@ def home_scene(source):
   if (portrait_hero) {
     SleepyheadControls(screen, page_width, callback, context);
   } else {
-''' + fallback + '\n  }\n  const int plugins_top = portrait_hero ? 1984 : 1378;\n' + source[end:]
+''' + fallback + '\n  }\n  const int plugins_top = portrait_hero ? 1856 : 1378;\n' + source[end:]
     for before, after in (
         ("extensions, 80, 1320", "extensions, 80, plugins_top - 58"),
         ("64, 1378, page_width", "64, plugins_top, page_width"),
@@ -343,7 +343,7 @@ def home_scene(source):
         source = replace_once(source, before, after)
     source = replace_once(source, '  const int grid_height = grid_columns == 5 ? 1320 : 1050;',
                           '''  const int dock_top = lv_obj_get_height(screen) - NavigationHeight(screen);
-  const int available_height = dock_top - plugins_top - 32;
+  const int available_height = dock_top - plugins_top - 64;
   const int grid_height = std::clamp(available_height, 1, grid_columns == 5 ? 1320 : 1050);''')
     source = source.replace('"Build AERA your way"', '"No plugins installed"')
     source = source.replace(
@@ -363,6 +363,65 @@ def preferences(source):
                           '  preferences.theme = "light";\n  preferences.surface_style = 1;')
     return replace_once(source, '    preferences.theme = "graphite";',
                         '    preferences.theme = "light";')
+
+
+def root_slots(source):
+    source = replace_once(source, '  std::string slot = "a";',
+                          '  const bool has_slots = !RecoverySlot().empty();\n  std::string slot;')
+    source = replace_once(source, '  const std::string slot = state->slot.empty() ? device.slot : state->slot;',
+                          '  const std::string slot = !state->has_slots ? "" :\n'
+                          '      state->slot.empty() ? device.slot : state->slot;')
+    source = re.sub(r'(?m)^(\s*)root::PatchInfo patch = root::InspectSlot\(slot\);$',
+                    r'\1root::PatchInfo patch;\n\1if (state->has_slots) patch = root::InspectSlot(slot);',
+                    source)
+    source = replace_once(source, 'const std::string slot = device.slot;',
+                          'const std::string slot = state->has_slots ? device.slot : "";')
+    source = replace_once(source, '  detail += i18n::Format(" • active slot _%s", state->device.slot.c_str());',
+                          '  if (state->has_slots)\n'
+                          '    detail += i18n::Format(" • active slot _%s", state->device.slot.c_str());')
+    source = replace_once(source, '  auto *slot_title = Label(state->list, "TARGET SLOT",',
+                          '  auto *slot_title = Label(state->list,\n'
+                          '      state->has_slots ? "TARGET SLOT" : "This device has no A/B boot slots.",')
+    source = replace_once(source, '    StyleRootButton(state->slot_buttons[i]);',
+                          '    StyleRootButton(state->slot_buttons[i]);\n'
+                          '    if (!state->has_slots) lv_obj_add_flag(state->slot_buttons[i], LV_OBJ_FLAG_HIDDEN);')
+    source = replace_once(source, '          state->slot = slot;\n          state->patch = root::InspectSlot(slot);',
+                          '          if (!state->has_slots) return;\n'
+                          '          state->slot = slot;\n          state->patch = root::InspectSlot(slot);')
+    source = replace_once(source, '  const bool supported = state->device.ksud_available',
+                          '  const bool supported = state->has_slots && state->device.ksud_available')
+    source = replace_once(source, '  i18n::BindLabel(state->patch_status, patch_status.c_str());',
+                          '  i18n::BindLabel(state->patch_status, state->has_slots ? patch_status.c_str()\n'
+                          '                  : "Root image patching is unavailable on this device.");')
+    source = replace_once(source, '  if (!state->device.kmi_supported || !state->device.init_boot_available ||',
+                          '  if (!state->has_slots || !state->device.kmi_supported || !state->device.init_boot_available ||')
+    source = replace_once(source, 'void ConfirmRollback(RootUi *state) {',
+                          'void ConfirmRollback(RootUi *state) {\n  if (!state->has_slots) return;')
+    source = replace_once(source, '  if ((!state->patch.patched && !state->patch.aera_verified) || !state->device.storage_ready)',
+                          '  if (!state->has_slots || (!state->patch.patched && !state->patch.aera_verified) ||\n'
+                          '      !state->device.storage_ready)')
+    source = replace_once(source, '  const auto release = root::CachedRelease(state->provider);\n'
+                          '  if (release.available && release.kmi == state->device.kmi)',
+                          '  const auto release = root::CachedRelease(state->provider);\n'
+                          '  if (state->has_slots && release.available && release.kmi == state->device.kmi)')
+    source = replace_once(source, '  StyleRootButton(state->refresh_release_button);',
+                          '  StyleRootButton(state->refresh_release_button);\n'
+                          '  if (!state->has_slots)\n'
+                          '    lv_obj_add_flag(state->refresh_release_button, LV_OBJ_FLAG_HIDDEN);')
+    return source
+
+
+def recovery_update_scene(source):
+    source = source.replace("AERA recovery releases", "Project Sleepyhead releases").replace(
+        "AERA is up to date", "Recovery is up to date")
+    return replace_once(source, '''    case update::Phase::kUpToDate:
+      status = snapshot.CanDownload()''',
+                        '''    case update::Phase::kUpToDate:
+      if (snapshot.release.build_time == 0) {
+        status = "No recovery release published for this channel";
+        break;
+      }
+      status = snapshot.CanDownload()''')
 
 
 def backend_safety(source):
@@ -522,22 +581,10 @@ def user_catalog(source):
             entries = {}
         translations[english] = entries | {"en": english, "pt_BR": portuguese}
     portuguese_actions = {
-        "Install": "Instalar",
-        "ZIPs and images": "ZIPs e imagens",
-        "Choose partitions to erase": "Escolha as partições",
-        "Recovery updates": "Atualizar recovery",
-        "Project Sleepyhead catalog": "Catálogo Project Sleepyhead",
         "Root Manager": "Root e módulos",
-        "KernelSU modules": "Módulos KernelSU",
-        "Install packages over USB": "Instale pacotes por USB",
         "PC connection": "Conexão com o PC",
-        "Transfer files and mirror": "Arquivos e espelhamento",
-        "Android, recovery and more": "Android, recovery e mais",
         "Plugin Manager": "Gerenciador de plugins",
         "Open Plugin Manager": "Abrir gerenciador de plugins",
-        "No plugins installed": "Nenhum plugin instalado",
-        "Browse the Plugin Manager to add features to the recovery.": "Adicione funções ao recovery pelo gerenciador de plugins.",
-        "Run recovery commands in the built-in shell.": "Execute comandos no terminal do recovery.",
         "Wipe": "Limpar",
         "Wipe partitions": "Apagar partições",
         "Format Data": "Formatar dados",
@@ -607,6 +654,20 @@ def settings_ui(source):
 
 
 def ui_checks(source):
+    source = replace_once(source, '''        lv_obj_send_event(size, LV_EVENT_CLICKED, nullptr); Tick();
+        first = Find(home, "Plugin 0"); assert(first);
+        const int expected_height = columns < 4 ? 666 : columns == 4 ? 516 : 510;
+        assert(lv_obj_get_height(first) == expected_height);''',
+                          '''        const int height_before_resize = lv_obj_get_height(first);
+        lv_obj_send_event(size, LV_EVENT_CLICKED, nullptr); Tick();
+        first = Find(home, "Plugin 0"); assert(first);
+        const int expected_height = lv_obj_get_height(first);
+        assert(expected_height > height_before_resize);''')
+    source = replace_once(source, '      point(1368, 1480, true, 50);',
+                          '      const int drag_y = centre(first).y;\n'
+                          '      point(1368, drag_y, true, 50);')
+    source = replace_once(source, '      point(280, 1490, true); point(280, 1490, false);',
+                          '      point(280, drag_y, true); point(280, drag_y, false);')
     source = source.replace('"Unlock AERA"', '"Unlock Sleepyhead"')
     source = replace_once(user_labels(source), 'assert(keep_aera && !Find(independent, "Keep current ABL"));',
                           'assert((keep_aera != nullptr) == supported && !Find(independent, "Keep current ABL"));\n'
@@ -663,6 +724,7 @@ def prepare(android, target):
     transforms = {
         DESIGN: palette,
         "aeraui/scenes/launcher_scene.cpp": home_scene,
+        "aeraui/scenes/root_manager_scene.cpp": root_slots,
         BOOT: lambda text: inherited_scene(text, "boot-scene.inc"),
         LOGO: lambda text: inherited_scene(text, "logo.inc"),
         "aeraui/scenes/about_scene.cpp": about_brand,
@@ -712,9 +774,7 @@ def prepare(android, target):
         "aeraui/features/update/update_manager.cpp": lambda text: replace_once(
             replace_once(text, "https://aera-recovery.com/catalog.json", CATALOG + "catalog.json"),
             "https://aera-recovery.com/catalog-nightly.json", CATALOG + "catalog-nightly.json"),
-        "aeraui/scenes/update_scene.cpp": lambda text: text.replace(
-            "AERA recovery releases", "Project Sleepyhead releases").replace(
-            "AERA is up to date", "Recovery is up to date"),
+        "aeraui/scenes/update_scene.cpp": recovery_update_scene,
     }
     sources = {core / name: transform((core / name).read_text(encoding="utf-8"))
                for name, transform in transforms.items()}

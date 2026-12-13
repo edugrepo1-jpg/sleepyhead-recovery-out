@@ -39,7 +39,7 @@ struct Shortcut {
 void SleepyheadShortcut(lv_obj_t *screen, int x, int y, int width, int height,
                        const Shortcut &item, ActionCallback callback, void *context) {
   auto *tile = lv_button_create(screen);
-  Panel(tile, 52, kMainPanel);
+  Panel(tile, 52, item.action == Action::kFiles ? IconBackground() : kMainPanel);
   Interactive(tile, kMainSelected);
   lv_obj_set_pos(tile, x, y);
   lv_obj_set_size(tile, width, height);
@@ -52,7 +52,17 @@ void SleepyheadShortcut(lv_obj_t *screen, int x, int y, int width, int height,
   lv_obj_set_style_radius(plate, 32, 0);
   lv_obj_set_style_bg_color(plate, item.color, 0);
   lv_obj_set_style_bg_opa(plate, LV_OPA_10, 0);
-  lv_obj_center(Label(plate, item.symbol, &lv_font_montserrat_36, item.color));
+  if (item.action == Action::kTerminal) {
+    if (RecoveryThemedHomeIcons()) {
+      themed_art::Attach(plate, themed_art::Kind::Tools);
+    } else {
+      auto *mark = MaterialTerminalIcon(plate, item.color, 144);
+      lv_obj_set_style_transform_scale(mark, 136, 0);
+      lv_obj_center(mark);
+    }
+  } else {
+    lv_obj_center(Label(plate, item.symbol, &lv_font_montserrat_36, item.color));
+  }
   MakeDecorationPassThrough(plate);
 
   auto *title = Label(tile, item.title, &lv_font_montserrat_40, kText);
@@ -83,7 +93,7 @@ void SleepyheadControls(lv_obj_t *screen, int width, ActionCallback callback, vo
   const int column_width = (width - gutter) / 2;
   for (size_t i = 0; i < controls.size(); ++i) {
     SleepyheadShortcut(screen, PageMargin + int(i % 2) * (column_width + gutter),
-                       768 + int(i / 2) * 294, column_width, 264, controls[i], callback, context);
+                       752 + int(i / 2) * 272, column_width, 248, controls[i], callback, context);
   }
   const std::array<Shortcut, 3> apps{{
     {LV_SYMBOL_DIRECTORY, "Files", nullptr, Action::kFiles, kAccent},
@@ -92,7 +102,7 @@ void SleepyheadControls(lv_obj_t *screen, int width, ActionCallback callback, vo
   }};
   const int app_width = (width - gutter * 2) / 3;
   for (size_t i = 0; i < apps.size(); ++i) {
-    SleepyheadShortcut(screen, PageMargin + int(i) * (app_width + gutter), 1680,
-                       app_width, 204, apps[i], callback, context);
+    SleepyheadShortcut(screen, PageMargin + int(i) * (app_width + gutter), 1572,
+                       app_width, 188, apps[i], callback, context);
   }
 }
