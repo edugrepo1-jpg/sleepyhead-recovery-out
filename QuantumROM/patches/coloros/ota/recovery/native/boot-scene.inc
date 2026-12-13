@@ -16,22 +16,23 @@ struct BootScene {
   lv_obj_t *title;
   ActionCallback callback;
   void *context;
+  bool lightweight;
   bool exiting = false;
 };
 
 void Enter(void *pointer, int32_t progress) {
   auto &boot = *static_cast<BootScene *>(pointer);
-  if (boot.image != nullptr) {
+  if (boot.image != nullptr && !boot.lightweight) {
     lv_obj_set_style_transform_scale(boot.image, 274 - progress / 14, 0);
     lv_obj_set_style_opa(boot.image, 96 + progress * 159 / 255, 0);
   }
-  lv_obj_set_style_opa(boot.title, progress, 0);
-  lv_obj_set_style_translate_y(boot.title, (255 - progress) / 9, 0);
+  lv_obj_set_style_text_opa(boot.title, progress, 0);
+  lv_obj_set_style_translate_y(boot.title, (255 - progress) / (boot.lightweight ? 16 : 9), 0);
 }
 
 void Exit(void *pointer, int32_t progress) {
   auto &boot = *static_cast<BootScene *>(pointer);
-  lv_obj_set_style_opa(boot.title, progress, 0);
+  lv_obj_set_style_text_opa(boot.title, progress, 0);
 }
 
 void Animate(BootScene *boot, lv_anim_exec_xcb_t frame, int from, int to,
@@ -76,7 +77,10 @@ void BuildBootScene(lv_obj_t *screen, ActionCallback callback, void *context) {
   } else {
     lv_obj_align(title, LV_ALIGN_CENTER, 0, image == nullptr ? 0 : height / 8);
   }
-  auto *boot = new BootScene{image, title, callback, context};
+  auto *display = lv_obj_get_display(screen);
+  const bool lightweight = lv_display_get_render_mode(display) == LV_DISPLAY_RENDER_MODE_DIRECT &&
+                           lv_display_get_color_format(display) == LV_COLOR_FORMAT_ARGB8888;
+  auto *boot = new BootScene{image, title, callback, context, lightweight};
   boot_screen = screen;
   lv_obj_set_user_data(screen, boot);
   lv_obj_add_event_cb(screen, [](lv_event_t *event) {
@@ -86,7 +90,7 @@ void BuildBootScene(lv_obj_t *screen, ActionCallback callback, void *context) {
     delete state;
   }, LV_EVENT_DELETE, boot);
   Enter(boot, 0);
-  Animate(boot, Enter, 0, 255, 780);
+  Animate(boot, Enter, 0, 255, lightweight ? 230 : 780);
 }
 
 void CompleteBootScene(lv_obj_t *screen) {
@@ -95,7 +99,11 @@ void CompleteBootScene(lv_obj_t *screen) {
   if (boot == nullptr || boot->exiting) return;
   boot->exiting = true;
   lv_anim_delete(boot, Enter);
-  const auto opacity = lv_obj_get_style_opa(boot->title, LV_PART_MAIN);
+  if (boot->lightweight) {
+    if (boot->callback != nullptr) boot->callback(Action::kBootComplete, boot->context);
+    return;
+  }
+  const auto opacity = lv_obj_get_style_text_opa(boot->title, LV_PART_MAIN);
   Animate(boot, Exit, opacity, 0, 200, [](lv_anim_t *animation) {
     auto *state = static_cast<BootScene *>(lv_anim_get_user_data(animation));
     if (state->callback != nullptr) state->callback(Action::kBootComplete, state->context);

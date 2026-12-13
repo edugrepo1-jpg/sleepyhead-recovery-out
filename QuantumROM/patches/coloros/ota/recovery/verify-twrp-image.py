@@ -6,6 +6,7 @@ import gzip
 import hashlib
 import io
 import json
+import lzma
 from pathlib import Path, PurePosixPath
 import struct
 import subprocess
@@ -34,7 +35,15 @@ NATIVE_THEME_FILES = {
     'res/sleepyhead/Manrope-Medium.ttf': 'Manrope-Medium.ttf',
     'res/sleepyhead/manrope-license.txt': 'manrope-license.txt',
 }
-REQUIRED = {OTA_CERTIFICATE, RECOVERY_BINARY, 'prop.default', 'default.prop', 'system/etc/prop.default',
+R8S_WLAN_FILES = {
+    'init.recovery.r8s-wlan.rc': 'r8s-wlan.rc',
+    'system/etc/aera/r8s-wlan-prepare.sh': 'r8s-wlan-prepare.sh',
+    'system/etc/aera/r8s-wpa_supplicant.conf': 'r8s-wpa_supplicant.conf',
+}
+WLAN_TOOLS = ('wpa_supplicant', 'wpa_cli', 'dhcptool')
+INIT_RC = 'system/etc/init/hw/init.rc'
+REQUIRED = {OTA_CERTIFICATE, RECOVERY_BINARY, 'system/bin/busybox', 'prop.default', 'default.prop', 'system/etc/prop.default',
+            *R8S_WLAN_FILES, INIT_RC, *(f'system/bin/{tool}' for tool in WLAN_TOOLS),
             'twres/splash.xml', 'twres/ui.xml', 'twres/portrait.xml',
             *THEME_FILES, *NATIVE_THEME_FILES}
 
@@ -56,6 +65,11 @@ def read_ramdisk(image, target):
     if compressed.startswith(b'\x1f\x8b'):
         with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as archive:
             contents = archive.read(MAX_RAMDISK + 1)
+    elif compressed.startswith(b'\xfd7zXZ\x00'):
+        archive = lzma.LZMADecompressor(format=lzma.FORMAT_XZ, memlimit=96 * 1024 * 1024)
+        contents = archive.decompress(compressed, max_length=MAX_RAMDISK + 1)
+        if len(contents) <= MAX_RAMDISK and (not archive.eof or archive.unused_data):
+            raise RuntimeError('Expected one complete XZ recovery ramdisk')
     elif compressed.startswith((b'\x02\x21\x4c\x18', b'\x04\x22\x4d\x18')):
         with tempfile.TemporaryFile() as output:
             subprocess.run(['lz4', '-q', '-d', '-c'], input=compressed, stdout=output, check=True)
@@ -126,6 +140,19 @@ def verify(image, target, require_theme=False, require_native_theme=False):
         for name, source in NATIVE_THEME_FILES.items():
             if files.get(name, (0, None))[1] != (theme / source).read_bytes():
                 raise RuntimeError(f'Native recovery theme asset is missing or differs: {name}')
+        busybox_mode, busybox = files.get('system/bin/busybox', (0, b''))
+        if busybox_mode & 0o170111 != 0o100111 or busybox[:6] != b'\x7fELF\x02\x01' or busybox[18:20] != b'\xb7\x00':
+            raise RuntimeError('Missing the executable arm64 BusyBox required by the plugin downloader')
+    if target == 'r8s' and require_native_theme:
+        for installed, source in R8S_WLAN_FILES.items():
+            expected = Path(__file__).resolve().parent / 'native' / source
+            if files.get(installed, (0, None))[1] != expected.read_bytes():
+                raise RuntimeError(f'r8s WLAN startup file is missing or differs: {installed}')
+        if b'import /init.recovery.r8s-wlan.rc' not in files.get(INIT_RC, (0, b''))[1]:
+            raise RuntimeError('r8s WLAN startup is not imported by init')
+        for tool in WLAN_TOOLS:
+            if not files.get(f'system/bin/{tool}', (0, b''))[0] & 0o111:
+                raise RuntimeError(f'r8s WLAN utility is missing: {tool}')
     with image.open('rb') as source:
         image_hash = hashlib.file_digest(source, 'sha256').hexdigest()
     certificate = ota_trust.certificate_der(ota_trust.certificate_path(target))
@@ -144,5 +171,5 @@ if __name__ == '__main__':
     args = parser.parse_args()
     try:
         print(json.dumps(verify(args.image, args.target, args.require_theme, args.require_native_theme), indent=2))
-    except (RuntimeError, OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (RuntimeError, OSError, ValueError, lzma.LZMAError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'Recovery verification: {error}\n')

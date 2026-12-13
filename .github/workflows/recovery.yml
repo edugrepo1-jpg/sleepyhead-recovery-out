@@ -132,7 +132,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/candidate"
           image="$RUNNER_TEMP/android/out/target/product/$TARGET/recovery.img"
-          python3 QuantumROM/patches/coloros/ota/recovery/verify-twrp-image.py "$TARGET" "$image" \
+          python3 QuantumROM/patches/coloros/ota/recovery/verify-twrp-image.py "$TARGET" "$image" --require-native-theme \
             > "$RUNNER_TEMP/candidate/verification.json"
           cp "$image" "$RUNNER_TEMP/candidate/sleepyhead-recovery-$TARGET.img"
           cd "$RUNNER_TEMP/candidate"

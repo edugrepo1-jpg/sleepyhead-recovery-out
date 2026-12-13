@@ -408,6 +408,10 @@ def root_slots(source):
                           '  StyleRootButton(state->refresh_release_button);\n'
                           '  if (!state->has_slots)\n'
                           '    lv_obj_add_flag(state->refresh_release_button, LV_OBJ_FLAG_HIDDEN);')
+    for control in ("patch_button", "rollback_button"):
+        original = f"  StyleRootButton(state->{control});"
+        source = replace_once(source, original, original +
+                              f"\n  if (!state->has_slots) lv_obj_add_flag(state->{control}, LV_OBJ_FLAG_HIDDEN);")
     return source
 
 
@@ -457,6 +461,141 @@ def backend_safety(source):
   return CancelAdbSideload();''', '''  if (!gSideloadActive.load(std::memory_order_acquire) || !CancelAdbSideload()) return false;
   gSideloadCancelRequested.store(true, std::memory_order_release);
   return true;''')
+
+
+def preserve_sideload_signal_policy(source):
+    # Recovery ignores SIGPIPE because an ADB client disconnects when USB
+    # changes modes. A completed sideload must preserve that process policy.
+    source = replace_once(source, "  signal(SIGPIPE, SIG_IGN);\n", "")
+    return replace_once(source, "  signal(SIGPIPE, SIG_DFL);\n", "")
+
+
+def lock_brand(source):
+    source = replace_once(source, '#include "scene.hpp"', '#include "scene.hpp"\n#include "sleepyhead-art.hpp"')
+    source = replace_once(source, """  if(!s->theme.wallpaper.empty()||s->theme.blur||wallpaper::Active()) {
+    lv_obj_clean(bg);
+    lv_obj_set_style_bg_color(bg,kMainCanvas,0);lv_obj_set_style_bg_opa(bg,LV_OPA_COVER,0);
+    wallpaper::AttachLock(bg,s->theme.wallpaper,s->theme.blur,s->theme.wallpaper_layout);
+  }""", """  const bool sleepyhead_background = !ambient && s->theme.wallpaper.empty();
+  if (!ambient) {
+    const std::string image = sleepyhead_background
+        ? std::string(sleepyhead_art::kSplash) : s->theme.wallpaper;
+    if (wallpaper::AttachLock(bg, image, s->theme.blur, s->theme.wallpaper_layout)) {
+      lv_obj_set_style_bg_color(bg, kMainCanvas, 0);
+      lv_obj_set_style_bg_opa(bg, LV_OPA_COVER, 0);
+    }
+  }""")
+    source = replace_once(source, """  if(ambient)lv_obj_set_style_opa(content,LV_OPA_40,0);
+  auto *group=lv_obj_create(content);""", """  if(ambient)lv_obj_set_style_opa(content,LV_OPA_40,0);
+  if (!ambient) {
+    auto *brand = Text(s, content, "Project Sleepyhead", 40, lv_color_white());
+    const int brand_bottom = s->credential_required
+        ? (s->landscape ? 247 : 375) : (s->landscape ? 24 : 108);
+    lv_obj_align(brand, LV_ALIGN_BOTTOM_MID, 0, -Px(s, brand_bottom));
+    lv_obj_set_style_text_letter_space(brand, Px(s, 2), 0);
+    lv_obj_remove_flag(brand, LV_OBJ_FLAG_CLICKABLE);
+  }
+  auto *group=lv_obj_create(content);""")
+    source = replace_once(source,
+                          "  if(s->knob) lv_obj_set_x(s->knob,s->offset);",
+                          """  if (s->knob) lv_obj_set_x(s->knob, Px(s, 10) + s->offset);
+  if (s->hint && s->travel > 0) {
+    lv_obj_set_style_text_opa(s->hint, LV_OPA_COVER - LV_OPA_80 * s->offset / s->travel, 0);
+  }""")
+    source = replace_once(source, "void SwipeFeedback(LockState *s,int distance,bool animate=false) {", """void AnimateLockKnob(void *state, int32_t offset) {
+  SetOffset(static_cast<LockState *>(state), offset);
+}
+
+void SettleLockKnob(LockState *state, int target) {
+  if (!state->knob || state->offset == target) return;
+  if (!state->theme.animation) {
+    SetOffset(state, target);
+    return;
+  }
+  lv_anim_t animation;
+  lv_anim_init(&animation);
+  lv_anim_set_var(&animation, state);
+  lv_anim_set_exec_cb(&animation, AnimateLockKnob);
+  lv_anim_set_values(&animation, state->offset, target);
+  lv_anim_set_duration(&animation, 120);
+  lv_anim_set_path_cb(&animation, lv_anim_path_ease_out);
+  lv_anim_start(&animation);
+}
+
+void SwipeFeedback(LockState *s,int distance,bool animate=false) {""")
+    source = replace_once(source, """  if(swipe) {
+    lv_anim_t a;lv_anim_init(&a);lv_anim_set_var(&a,s->root);""", """  auto *display = lv_obj_get_display(s->root);
+  const bool software = lv_display_get_render_mode(display) == LV_DISPLAY_RENDER_MODE_DIRECT &&
+                        lv_display_get_color_format(display) == LV_COLOR_FORMAT_ARGB8888;
+  unsigned int duration = 1;
+  if (swipe && s->theme.animation && !software) {
+    duration = 250;
+    lv_anim_t a;lv_anim_init(&a);lv_anim_set_var(&a,s->root);""")
+    source = replace_once(source, """  } else if(s->theme.animation==1) lv_obj_fade_out(s->root,200,0);
+  auto *timer""", """  } else if (s->theme.animation == 1 && !software) {
+    duration = 220;
+    lv_obj_fade_out(s->root, 200, 0);
+  } else if (s->theme.animation && s->knob) {
+    duration = 125;
+    SettleLockKnob(s, s->travel);
+  }
+  auto *timer""")
+    source = replace_once(source, "},swipe?250:s->theme.animation?220:1,s);", "},duration,s);")
+    source = replace_once(source, """  if(code==LV_EVENT_PRESSED) {
+    s->origin=p.x;""", """  if(code==LV_EVENT_PRESSED) {
+    lv_anim_delete(s, AnimateLockKnob);
+    SetOffset(s, 0);
+    s->origin=p.x;""")
+    source = replace_once(source, "      SetOffset(s,0);HoldFeedback(s,-1);",
+                          "      SettleLockKnob(s, 0);HoldFeedback(s,-1);")
+    source = replace_once(source, "    if(s->timer)lv_timer_delete(s->timer);",
+                          "    lv_anim_delete(s, AnimateLockKnob);\n    if(s->timer)lv_timer_delete(s->timer);")
+    source = replace_once(source, """    const int sw=std::min(s->w-Px(s,180),Px(s,1000)),sh=Px(s,136);
+    lv_obj_set_size(slider,sw,sh);lv_obj_align(slider,LV_ALIGN_BOTTOM_MID,0,-Px(s,s->landscape?90:210));
+    lv_obj_set_style_radius(slider,sh/2,0);lv_obj_set_style_bg_color(slider,Color(0x202328),0);
+    lv_obj_set_style_bg_opa(slider,s->theme.minimal?LV_OPA_TRANSP:LV_OPA_90,0);""", """    const int sw = std::min(s->w - Px(s, 180), Px(s, 960));
+    const int sh = Px(s, 144);
+    lv_obj_set_size(slider, sw, sh);
+    lv_obj_align(slider, LV_ALIGN_BOTTOM_MID, 0, -Px(s, s->landscape ? 90 : 210));
+    lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(slider, Color(0x596179), 0);
+    lv_obj_set_style_bg_grad_color(slider, Color(0x191c30), 0);
+    lv_obj_set_style_bg_grad_dir(slider, LV_GRAD_DIR_VER, 0);
+    lv_obj_set_style_bg_opa(slider, s->theme.minimal ? LV_OPA_TRANSP : LV_OPA_60, 0);
+    if (!s->theme.minimal) {
+      lv_obj_set_style_border_color(slider, lv_color_white(), 0);
+      lv_obj_set_style_border_width(slider, Px(s, 2), 0);
+      lv_obj_set_style_border_opa(slider, LV_OPA_40, 0);
+      lv_obj_set_style_pad_all(slider, 0, 0);
+      lv_obj_set_style_shadow_width(slider, Px(s, 18), 0);
+      lv_obj_set_style_shadow_offset_y(slider, Px(s, 8), 0);
+      lv_obj_set_style_shadow_opa(slider, LV_OPA_40, 0);
+    }""")
+    return replace_once(source, """      s->travel=sw-sh;
+      s->knob=lv_obj_create(slider);Clear(s->knob);lv_obj_set_size(s->knob,sh,sh);
+      lv_obj_set_style_radius(s->knob,sh/2,0);lv_obj_set_style_bg_color(s->knob,kAccent,0);
+      lv_obj_set_style_bg_opa(s->knob,s->theme.minimal?LV_OPA_TRANSP:LV_OPA_COVER,0);
+      auto *arrow=Label(s->knob,LV_SYMBOL_RIGHT,
+          UiFont(preview ? &lv_font_montserrat_16 : &lv_font_montserrat_32),kOnAccent);""", """      const int inset = Px(s, 10);
+      const int diameter = sh - 2 * inset;
+      s->travel = sw - sh;
+      s->knob = lv_obj_create(slider);
+      Clear(s->knob);
+      lv_obj_set_size(s->knob, diameter, diameter);
+      lv_obj_set_pos(s->knob, inset, inset);
+      lv_obj_set_style_radius(s->knob, LV_RADIUS_CIRCLE, 0);
+      lv_obj_set_style_bg_color(s->knob, Color(0xE0E6FF), 0);
+      lv_obj_set_style_bg_grad_color(s->knob, Color(0x929DB9), 0);
+      lv_obj_set_style_bg_grad_dir(s->knob, LV_GRAD_DIR_VER, 0);
+      lv_obj_set_style_bg_opa(s->knob, s->theme.minimal ? LV_OPA_TRANSP : LV_OPA_90, 0);
+      if (!s->theme.minimal) {
+        lv_obj_set_style_border_color(s->knob, lv_color_white(), 0);
+        lv_obj_set_style_border_width(s->knob, Px(s, 2), 0);
+        lv_obj_set_style_border_opa(s->knob, LV_OPA_70, 0);
+      }
+      auto *arrow = Label(s->knob, LV_SYMBOL_RIGHT,
+          UiFont(preview ? &lv_font_montserrat_16 : &lv_font_montserrat_32),
+          s->theme.minimal ? lv_color_white() : Color(0x24273A));""")
 
 
 def adb_sideload(source):
@@ -551,7 +690,59 @@ def about_brand(source):
                           'FixedLabel(hero, "Sleepyhead", &lv_font_montserrat_48, kText)')
     source = replace_once(source, "transform_scale(word, landscape ? 330 : 310, 0);",
                           "transform_scale(word, landscape ? 290 : 256, 0);")
-    return replace_once(source, 'Header(screen, "About AERA",', 'Header(screen, "About Sleepyhead",')
+    source = replace_once(
+        source, 'Header(screen, "About AERA", "Independent. Open. Built for recovery.",',
+        'Header(screen, "About Sleepyhead", "Project team and recovery build information.",')
+    source = source.replace('"THE PEOPLE BEHIND AERA"', '"SLEEPYHEAD TEAM"')
+    source = replace_once(
+        source, '    Contributor(content, 1032, 54, 2008, "J", "Jonas Salo · koaaN",\n'
+        '                "Founder, lead developer & interface direction", 45);\n'
+        '    Contributor(content, 1032, 306, 2008, "D", "Daniel Springer · Daniel210191",\n'
+        '                "Core developer & recovery engineering", 70);',
+        '    Contributor(content, 1032, 54, 990, "G", "GM Nevz", "Maintainer · r8s, z3s, c1s", 45);\n'
+        '    Contributor(content, 2050, 54, 990, "M", "Miguel Barreto", "Maintainer · x1s", 55);\n'
+        '    Contributor(content, 1032, 306, 990, "P", "PandaMause_123", "Maintainer · y2s", 70);\n'
+        '    Contributor(content, 2050, 306, 990, "O", "ohatlas0", "Maintainer · c2s", 80);')
+    source = replace_once(
+        source, '    Contributor(content, 0, 838, page_width, "J", "Jonas Salo · koaaN",\n'
+        '                "Founder, lead developer & interface direction", 48);\n'
+        '    Contributor(content, 0, 1090, page_width, "D", "Daniel Springer · Daniel210191",\n'
+        '                "Core developer & recovery engineering", 76);',
+        '    Contributor(content, 0, 838, page_width, "G", "GM Nevz", "Maintainer · r8s, z3s, c1s", 48);\n'
+        '    Contributor(content, 0, 1090, page_width, "M", "Miguel Barreto", "Maintainer · x1s", 56);\n'
+        '    Contributor(content, 0, 1342, page_width, "P", "PandaMause_123", "Maintainer · y2s", 64);\n'
+        '    Contributor(content, 0, 1594, page_width, "O", "ohatlas0", "Maintainer · c2s", 72);')
+    source = replace_once(source, "lv_obj_set_pos(identity, 0, 1388);",
+                          "lv_obj_set_pos(identity, 0, 1892);")
+    source = replace_once(source, "lv_obj_set_pos(foundation, 0, 1972);",
+                          "lv_obj_set_pos(foundation, 0, 2476);")
+    return replace_once(
+        source, '"AERA stands on years of open recovery work from Android Recovery, "',
+        '"Sleepyhead builds on open-source work from Android Recovery, "')
+
+
+def packaging_brand(source):
+    source = replace_once(source, 'AERA_PRODUCT_PREFIX="${AERA_PRODUCT_PREFIX:-AERA}"',
+                          'AERA_PRODUCT_PREFIX="${AERA_PRODUCT_PREFIX:-Sleepyhead}"')
+    source = replace_once(source, "Building AERA Recovery Project", "Building Sleepyhead Recovery")
+    source = replace_once(source, "Finished building AERA R1.0", "Finished building Sleepyhead Recovery R1.0")
+    source = replace_once(source, """  # fox_10 and later - include busybox
+  if [ "$AERA_USE_BUSYBOX_BINARY" = "1" ]; then
+     $CP -p $AERA_VENDOR_PATH/prebuilt/$TARGET_ARCH/busybox $AERA_RAMDISK/$RAMDISK_SBIN/busybox
+     chmod 0755 $AERA_RAMDISK/$RAMDISK_SBIN/busybox
+  else
+     rm -f $AERA_RAMDISK/$RAMDISK_SBIN/busybox
+  fi""", """  # Signed plugin downloads use the recovery vendor's BusyBox wget.
+  install -m 0755 "$AERA_VENDOR_PATH/prebuilt/$TARGET_ARCH/busybox" \
+      "$AERA_RAMDISK/$RAMDISK_SYSTEM_BIN/busybox" || return 1""")
+    return replace_once(source, 'cat $AERA_VENDOR_PATH/Files/AERABanner',
+                        'echo "SLEEPYHEAD RECOVERY"')
+
+
+def presentation_catalog(source):
+    return replace_once(
+        source, 'intern(key if locale == "en" else rows[key].get(locale, key) or key)',
+        'intern(rows[key].get(locale) or rows[key].get("en") or key)')
 
 
 def host_tests(source):
@@ -573,6 +764,33 @@ def user_labels(source):
 def user_catalog(source):
     catalog = json.loads(source)
     translations = catalog["strings"]
+    for english, (portuguese, simplified, traditional) in {
+        "Could not read this WebP image.": (
+            "Não foi possível abrir esta imagem WebP.", "无法读取这张 WebP 图像。", "無法讀取這張 WebP 圖片。"),
+        "Animated WebP images are not supported.": (
+            "Imagens WebP animadas não são compatíveis.", "不支持 WebP 动画图像。", "不支援 WebP 動態圖片。"),
+        "PNG, JPEG and WebP supported": (
+            "Compatível com PNG, JPEG e WebP", "支持 PNG、JPEG 和 WebP", "支援 PNG、JPEG 和 WebP"),
+        "Not a supported PNG, JPEG or WebP image.": (
+            "O arquivo não é uma imagem PNG, JPEG ou WebP compatível.",
+            "此文件不是受支持的 PNG、JPEG 或 WebP 图像。", "此檔案不是支援的 PNG、JPEG 或 WebP 圖片。"),
+        "No PNG, JPEG or WebP images were found in DCIM, Pictures, Download, or AERA screenshots.": (
+            "Nenhuma imagem PNG, JPEG ou WebP encontrada em DCIM, Pictures, Download ou capturas do AERA.",
+            "在 DCIM、Pictures、Download 或 AERA 截图中没有找到 PNG、JPEG 或 WebP 图像。",
+            "在 DCIM、Pictures、Download 或 AERA 螢幕截圖中未找到 PNG、JPEG 或 WebP 圖片。"),
+        "Verify checksum": ("Verificar checksum", "验证校验和", "驗證總和檢查碼"),
+        "Verifying checksum": ("Verificando checksum", "正在验证校验和", "正在驗證總和檢查碼"),
+        "Checksums match": ("Os checksums conferem", "校验和一致", "總和檢查碼相符"),
+        "Installation blocked: this package has a lower ARB index than the installed firmware. Flashing it can brick this device. Abort this installation.": (
+            "Instalação bloqueada. O índice antirretorno do pacote é menor que o do firmware instalado. A gravação pode inutilizar o aparelho. Cancele a instalação.",
+            "安装已阻止。此软件包的防回滚指数低于已安装的固件。刷写可能损坏设备。请取消安装。",
+            "安裝已封鎖。此套件的防回滾指數低於已安裝的韌體。寫入可能使裝置無法開機。請取消安裝。"),
+        "Warning: this update raises the anti-rollback index of the installed firmware. It may permanently prevent returning to older firmware. Confirm below before swiping to install.": (
+            "Atenção. A atualização eleva o índice antirretorno do firmware instalado e pode impedir permanentemente a volta a versões anteriores. Confirme abaixo antes de deslizar para instalar.",
+            "警告：此更新会提高已安装固件的防回滚指数，可能永久阻止回到旧固件。请在滑动安装前确认。",
+            "警告：這項更新會提高已安裝韌體的防回滾指數，可能永久阻止回到舊版韌體。請先確認，再滑動安裝。"),
+    }.items():
+        translations[english] = {"pt_BR": portuguese, "zh_CN": simplified, "zh_TW": traditional}
     for old, (english, portuguese) in LABELS.items():
         entries = translations.pop(old)
         if old == "Keep AERA installed":
@@ -631,6 +849,42 @@ def user_catalog(source):
     additional_messages = json.loads((HERE / "localization.json").read_text(encoding="utf-8"))
     for english, localized in (sideload_messages | additional_messages).items():
         translations.setdefault(english, {"en": english}).update(zip(("pt_BR", "zh_CN", "zh_TW"), localized))
+    for english, portuguese in {
+        "Project team and recovery build information.": "Equipe do projeto e informações desta versão.",
+        "SLEEPYHEAD TEAM": "EQUIPE SLEEPYHEAD",
+        "Maintainer · r8s, z3s, c1s": "Mantenedor · r8s, z3s, c1s",
+        "Maintainer · x1s": "Mantenedor · x1s",
+        "Maintainer · y2s": "Mantenedor · y2s",
+        "Maintainer · c2s": "Mantenedor · c2s",
+        "THIS BUILD": "ESTA VERSÃO",
+        "MAINTAINER": "MANTENEDOR",
+        "VERSION": "VERSÃO",
+        "DEVICE": "APARELHO",
+        "OPEN-SOURCE FOUNDATION": "BASE DE CÓDIGO ABERTO",
+        "Open-source foundations · Android Recovery · TWRP · OrangeFox · LVGL":
+            "Base de código aberto · Android Recovery · TWRP · OrangeFox · LVGL",
+        "Sleepyhead builds on open-source work from Android Recovery, TWRP, OrangeFox and LVGL contributors.":
+            "O Sleepyhead usa código aberto do Android Recovery, TWRP, OrangeFox e LVGL.",
+        "Made with care for the Android community.": "Feito para a comunidade Android.",
+        "Extra large": "Extra grande",
+        "Balanced Sleepyhead layout": "Interface equilibrada",
+        "Large text with more room": "Texto maior com mais espaço",
+        "Largest text and touch targets": "Texto e controles no tamanho máximo",
+        "Could not save the interface size.": "Não foi possível salvar o tamanho da interface.",
+        "Theme Engine": "Temas",
+        "Sleepyhead Default": "Padrão Sleepyhead",
+        "Recovery Update": "Atualização do recovery",
+        "Project Sleepyhead releases": "Versões do Project Sleepyhead",
+        "Connect to a network to check for a newer build.": "Conecte-se à rede para verificar se há uma versão nova.",
+    }.items():
+        translations.setdefault(english, {})["pt_BR"] = portuguese
+    brand = re.compile(r"(?<![\w/])AERA(?![\w/])", re.IGNORECASE)
+    for key, labels in translations.items():
+        if brand.search(key):
+            labels.setdefault("en", brand.sub("Sleepyhead", key))
+        for code, label in labels.items():
+            if isinstance(label, str):
+                labels[code] = brand.sub("Sleepyhead", label)
     return json.dumps(catalog, ensure_ascii=False, indent=2) + "\n"
 
 
@@ -653,7 +907,86 @@ def settings_ui(source):
   }''')
 
 
+def catalog_checks(source):
+    return replace_once(
+        source,
+        'std::string expected = std::strcmp(language.code, "en") == 0 ? tag :\n'
+        '          strings[tag].get(language.code, tag).asString();\n'
+        '      if (expected.empty()) expected = tag;',
+        'std::string expected = strings[tag].get(language.code, "").asString();\n'
+        '      if (expected.empty()) expected = strings[tag].get("en", tag).asString();\n'
+        '      if (expected.empty()) expected = tag;')
+
+
+def plugin_store_brand(source):
+    source = replace_once(source, "Action LaunchAction(const plugins::Plugin &plugin) {", """std::string SleepyheadPluginText(std::string text) {
+  const auto word = [](char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+  };
+  std::string lower = Lower(text);
+  for (size_t pos = lower.find("aera"); pos != std::string::npos;
+       pos = lower.find("aera", pos)) {
+    const size_t end = pos + 4;
+    if ((pos != 0 && word(lower[pos - 1])) ||
+        (end < lower.size() && word(lower[end]))) {
+      pos = end;
+      continue;
+    }
+    const bool project = lower.compare(pos, 21, "aera recovery project") == 0 &&
+                         (pos + 21 == lower.size() || !word(lower[pos + 21]));
+    const size_t length = project ? 21 : 4;
+    const std::string replacement = project ? "Project Sleepyhead" : "Sleepyhead";
+    text.replace(pos, length, replacement);
+    lower.replace(pos, length, Lower(replacement));
+    pos += replacement.size();
+  }
+  return text;
+}
+
+Action LaunchAction(const plugins::Plugin &plugin) {""")
+    source = replace_once(source, """  const auto catalog = plugins::Catalog();
+  const auto installed = plugins::Installed();""", """  auto catalog = plugins::Catalog();
+  auto installed = plugins::Installed();
+  // Only the UI copies receive project branding. Signed bytes and plugin
+  // identities remain untouched during lookup and installation.
+  for (auto *entries : {&catalog, &installed}) {
+    for (auto &plugin : *entries) {
+      plugin.name = SleepyheadPluginText(std::move(plugin.name));
+      plugin.description = SleepyheadPluginText(std::move(plugin.description));
+      plugin.details = SleepyheadPluginText(std::move(plugin.details));
+    }
+  }""")
+    return replace_once(source, """  i18n::BindLabel(scene.status, screenshot && success ? "Ready" :
+      message && *message ? message : success ? "Plugin operation completed." : "Plugin operation failed.");""",
+                        """  const char *status = screenshot && success ? "Ready" :
+      message && *message ? message : success ? "Plugin operation completed." : "Plugin operation failed.";
+  const auto branded = SleepyheadPluginText(i18n::Translate(status));
+  i18n::BindLabel(scene.status, branded.c_str());""")
+
+
+def plugin_store_checks(source):
+    for name in ("font-inter", "appvault", "browser"):
+        source = source.replace(f'"AERA {name}"', f'"Sleepyhead {name}"')
+    return replace_once(source, "bool RecoveryPreference(Preference) { return automatic; }",
+                        "bool RecoveryNetworkConnected() { return RecoveryWifiConnection().connected; }\n"
+                        "bool RecoveryPreference(Preference) { return automatic; }")
+
+
 def ui_checks(source):
+    source = source.replace('assert(Find(about,"Jonas Salo · koaaN"));',
+                            'assert(Find(about,"GM Nevz"));\n  assert(Find(about,"PandaMause_123"));')
+    source = source.replace('assert(Find(about,"Daniel Springer · Daniel210191"));',
+                            'assert(Find(about,"Miguel Barreto"));\n  assert(Find(about,"ohatlas0"));')
+    source = source.replace('theme.owner="AERA Recovery";', 'theme.owner="Owner preview";')
+    source = source.replace('FindLabel(lock,"AERA Recovery")', 'FindLabel(lock,"Owner preview")')
+    source = replace_once(
+        source, 'if (!strcmp(argv[1], "--lock-theme")) {',
+        """if (!strcmp(argv[1], "--lock-theme")) {
+    auto *sleepyhead_lock = BuildLockScene(screen, RecordAction, nullptr, true);
+    Tick();
+    assert(FindLabel(sleepyhead_lock, "Project Sleepyhead"));
+    save("/tmp/sleepyhead-lock-theme-default.png");
+    lv_obj_delete(sleepyhead_lock);""")
     source = replace_once(source, '''        lv_obj_send_event(size, LV_EVENT_CLICKED, nullptr); Tick();
         first = Find(home, "Plugin 0"); assert(first);
         const int expected_height = columns < 4 ? 666 : columns == 4 ? 516 : 510;
@@ -713,6 +1046,53 @@ def engine_brand(source):
                         '        !fonts::SelectUiFont("sleepyhead-manrope", "/res/sleepyhead/Manrope-Medium.ttf")) {')
 
 
+
+def r8s_ramdisk(android, core):
+    # Keep Android's mkbootimg and partition limit. The r8s kernel and the
+    # working OrangeFox image both support single-stream XZ with CRC32.
+    makefile = android / "build/make/core/Makefile"
+    shutil.copyfile(HERE / "strip-r8s-ramdisk-debug.py", core / "tools/strip-r8s-ramdisk-debug.py")
+    def stage_ramdisk(source):
+        source = replace_once(
+            source, r"COMPRESSION_COMMAND := $(XZ) -f -c --check=crc32 --lzma2=dict=32MiB",
+            r"COMPRESSION_COMMAND := $(XZ) -f -c --check=crc32 --threads=1 -8e")
+        source = replace_once(
+            source, "\t    $(recovery_fstab)\n\t# Making recovery image",
+            "\t    $(recovery_fstab) bootable/recovery/tools/strip-r8s-ramdisk-debug.py\n\t# Making recovery image")
+        return replace_once(
+            source, "\t# Silence warnings in first_stage_console.",
+            "\tpython3 bootable/recovery/tools/strip-r8s-ramdisk-debug.py "
+            "$(TARGET_RECOVERY_ROOT_OUT) $(LLVM_PREBUILTS_PATH)/llvm-objcopy\n"
+            "\t# Silence warnings in first_stage_console.")
+    rewrite(makefile, stage_ramdisk)
+
+    # Module management remains available. Offline GKI patch assets cannot
+    # be used on this non-A/B target with a 4.19 kernel and no init_boot.
+    packer = core / "tools/package_root_modules.py"
+    def omit_patch_assets(source):
+        source = replace_once(source, "    selected = set(kernels)",
+                              "    metadata_only = kernels == ['none']\n"
+                              "    selected = set() if metadata_only else set(kernels)")
+        source = replace_once(source, "if not selected or asset['kmi'].rsplit('-', 1)[-1] in selected]",
+                              "if not metadata_only and (not selected or asset['kmi'].rsplit('-', 1)[-1] in selected)]")
+        return replace_once(source, "if selected else raw_catalog",
+                            "if selected or metadata_only else raw_catalog")
+    rewrite(packer, omit_patch_assets)
+    # Keep the complete xterm subset used by ncurses in the native console
+    # and by ttyd in the paired browser, plus common terminal types.
+    shutil.copyfile(HERE / "stage-r8s-terminfo.py", core / "tools/stage-r8s-terminfo.py")
+    def trim_recovery_resources(source):
+        # The unstripped recovery in out/ still supplies symbols for diagnosis.
+        source = replace_once(source, "LOCAL_MODULE := recovery\n",
+                              "LOCAL_MODULE := recovery\nLOCAL_STRIP_MODULE := no_debuglink\n")
+        return replace_once(
+            source,
+            r"cp -rf external/libncurses/lib/terminfo $(TARGET_RECOVERY_ROOT_OUT)/system/etc/;",
+            r"python3 bootable/recovery/tools/stage-r8s-terminfo.py external/libncurses/lib/terminfo $(TARGET_RECOVERY_ROOT_OUT)/system/etc/terminfo || exit 1;")
+    rewrite(core / "Android.mk", trim_recovery_resources)
+
+
+
 def prepare(android, target):
     core = android / "bootable/recovery"
     device = android / "device/samsung/exynos990"
@@ -740,16 +1120,15 @@ def prepare(android, target):
         "aeraui/scenes/tool_scene.cpp": settings_ui,
         "aeraui/scenes/package_review.cpp": user_labels,
         "aeraui/localization/catalog/catalog.json": user_catalog,
+        "aeraui/localization/catalog/generate_catalog.py": presentation_catalog,
         "aeraui/scenes/developer_scene.cpp": lambda text: text.replace("  About AERA", "  About Sleepyhead"),
         "aeraui/scenes/reboot_scene.cpp": lambda text: text.replace("Restart AERA Recovery Project",
                                                                    "Restart Sleepyhead Recovery"),
         "aeraui/scenes/operation_scene.cpp": operation_ui,
         "aeraui/tests/CMakeLists.txt": host_tests,
-        "aeraui/tests/plugin_store_test.cpp": lambda text: replace_once(
-            text, "bool RecoveryPreference(Preference) { return automatic; }",
-            "bool RecoveryNetworkConnected() { return RecoveryWifiConnection().connected; }\n"
-            "bool RecoveryPreference(Preference) { return automatic; }"),
+        "aeraui/tests/plugin_store_test.cpp": plugin_store_checks,
         "aeraui/tests/ui_check.cpp": ui_checks,
+        "aeraui/tests/catalog_test.cpp": catalog_checks,
         "aeraui/tests/sideload_ui_test.cpp": lambda text: replace_once(
             text, "  g_status.cancel_requested = true;",
             '''  assert(scene.cancel && !lv_obj_has_flag(scene.cancel, LV_OBJ_FLAG_HIDDEN));
@@ -767,7 +1146,10 @@ def prepare(android, target):
         MIRROR: mirror_brand,
         "twrpinstall/twinstall.cpp": lambda text: installer_safety(legacy_zip_gate(text)),
         "twrpinstall/install.cpp": verified_package,
-        "twrpinstall/adb_install.cpp": adb_sideload,
+        "twrpinstall/adb_install.cpp": lambda text: preserve_sideload_signal_policy(adb_sideload(text)),
+        "install/adb_install.cpp": preserve_sideload_signal_policy,
+        "aeraui/scenes/lock_scene.cpp": lock_brand,
+        "aeraui/scenes/plugin_scene.cpp": plugin_store_brand,
         "twrpinstall/include/twinstall/adb_install.h": lambda text: replace_once(
             text, "bool CancelAdbSideload();", "bool CancelAdbSideload();\nbool AdbSideloadCanCancel();"),
         "openrecoveryscript.cpp": sideload_script,
@@ -791,7 +1173,10 @@ def prepare(android, target):
         if target == "r8s":
             stream.write("AERA_UI_ADAPTIVE_RESOLUTION := true\n"
                          "AERA_SCREEN_W := 1080\nAERA_SCREEN_H := 2400\n"
-                         "AERA_STATUS_H := 165\n")
+                         "AERA_STATUS_H := 165\n"
+                         "BOARD_RAMDISK_USE_XZ := true\n"
+                         "TARGET_RECOVERY_DEVICE_DIRS += device/samsung/exynos990\n"
+                         "AERA_ROOT_MODULE_KERNELS := none\n")
     ramdisk = device / "recovery/root"
     destination = ramdisk / "res/sleepyhead"
     destination.mkdir(parents=True, exist_ok=True)
@@ -809,6 +1194,16 @@ def prepare(android, target):
     for path, contents in sources.items():
         path.write_text(contents, encoding="utf-8")
     subprocess.run(["git", "-C", core, "apply", restore_patch], check=True)
+    if target == "r8s":
+        r8s_ramdisk(android, core)
+        shutil.copyfile(HERE / "r8s-wlan.rc", ramdisk / "init.recovery.r8s-wlan.rc")
+        wlan = ramdisk / "system/etc/aera"
+        wlan.mkdir(parents=True, exist_ok=True)
+        for name in ("r8s-wlan-prepare.sh", "r8s-wpa_supplicant.conf"):
+            shutil.copyfile(HERE / name, wlan / name)
+        subprocess.run(["git", "-C", core, "apply", HERE / "r8s-functional.patch"], check=True)
+        subprocess.run(["git", "-C", core, "apply", HERE / "r8s-physical.patch"], check=True)
+    rewrite(android / "vendor/recovery/AERA_A16.sh", packaging_brand)
     catalog = core / "aeraui/localization/catalog"
     subprocess.run([sys.executable, catalog / "generate_catalog.py", "--recovery", core,
                     "--output", catalog / "catalog_generated.cpp"], check=True, stdout=subprocess.DEVNULL)

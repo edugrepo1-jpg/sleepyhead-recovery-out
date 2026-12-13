@@ -1,0 +1,626 @@
+--- a/aeraui/components/design.hpp
++++ b/aeraui/components/design.hpp
+@@ -68,7 +68,7 @@
+ inline int kAppearanceMode = 0;
+ 
+ inline void ApplyInterfaceSize(int size) {
+-  kInterfaceSize = size < 0 ? 0 : size > 3 ? 3 : size;
++  kInterfaceSize = size < 0 ? 0 : size > 4 ? 4 : size;
+ }
+ 
+ inline const lv_font_t *UiFont(const lv_font_t *font) {
+@@ -98,6 +98,14 @@
+     else if (font == &lv_font_montserrat_20) selected = &lv_font_montserrat_28;
+     else if (font == &lv_font_montserrat_18) selected = &lv_font_montserrat_24;
+     else if (font == &lv_font_montserrat_16) selected = &lv_font_montserrat_20;
++  } else if (kInterfaceSize == 4) {
++    if (font == &lv_font_montserrat_40 || font == &lv_font_montserrat_36 ||
++        font == &lv_font_montserrat_32) selected = &lv_font_montserrat_48;
++    else if (font == &lv_font_montserrat_28) selected = &lv_font_montserrat_40;
++    else if (font == &lv_font_montserrat_24) selected = &lv_font_montserrat_36;
++    else if (font == &lv_font_montserrat_20) selected = &lv_font_montserrat_32;
++    else if (font == &lv_font_montserrat_18) selected = &lv_font_montserrat_28;
++    else if (font == &lv_font_montserrat_16) selected = &lv_font_montserrat_24;
+   }
+   return fonts::WithLanguageFallback(selected);
+ }
+--- a/aeraui/include/aeraui/backend.hpp
++++ b/aeraui/include/aeraui/backend.hpp
+@@ -388,6 +388,7 @@
+   kNormal = 1,
+   kLarge = 2,
+   kSpacious = 3,
++  kExtraLarge = 4,
+ };
+ InterfaceSize RecoveryInterfaceSize();
+ bool RecoverySetInterfaceSize(InterfaceSize size);
+--- a/aeraui/scenes/tool_scene.cpp
++++ b/aeraui/scenes/tool_scene.cpp
+@@ -2471,15 +2471,25 @@
+ void BuildThemeTypography(Tools *state) {
+   ThemePage(state, "Text & size");
+   auto *density = ThemeGroup(state->list, "Density");
+-  const char *names[]{"Compact", "Standard", "Comfortable", "Spacious"};
+-  const char *details[]{"More content on screen", "Balanced AERA layout", "Larger text and targets", "Maximum text and spacing"};
+-  for (int i = 0; i < 4; ++i)
+-    ThemeChoice(density, names[i], i18n::Translate(details[i]),
+-        static_cast<int>(RecoveryInterfaceSize()) == i, [state, i] {
+-      if (!RecoverySetInterfaceSize(static_cast<InterfaceSize>(i))) return;
+-      ApplyInterfaceSize(i);
++  struct DensityChoice { InterfaceSize value; const char *title; const char *detail; };
++  const DensityChoice choices[]{
++      {InterfaceSize::kSmall, "Compact", "More content on screen"},
++      {InterfaceSize::kNormal, "Standard", "Balanced Sleepyhead layout"},
++      {InterfaceSize::kLarge, "Comfortable", "Larger text and targets"},
++      {InterfaceSize::kSpacious, "Spacious", "Large text with more room"},
++      {InterfaceSize::kExtraLarge, "Extra large", "Largest text and touch targets"},
++  };
++  for (const auto &choice : choices) {
++    ThemeChoice(density, choice.title, i18n::Translate(choice.detail),
++                RecoveryInterfaceSize() == choice.value, [state, value = choice.value] {
++      if (!RecoverySetInterfaceSize(value)) {
++        Sheet(state->screen, "Theme unavailable", "Could not save the interface size.");
++        return;
++      }
++      ApplyInterfaceSize(static_cast<int>(value));
+       RefreshTheme(state);
+     });
++  }
+   auto *typefaces = ThemeGroup(state->list, "Typography");
+   struct FontChoice { std::string id, family, path; };
+   std::vector<FontChoice> fonts_available{{"", "AERA Default", ""}};
+@@ -3743,8 +3753,9 @@
+     // These two deliberate destinations form a full-width stack immediately
+     // above the four-button navigation dock.
+     const int card_width = landscape ? 992 : (page_width - 32) / 2;
+-    const int card_step = landscape ? 284 : 306;
+-    const int card_height = landscape ? 260 : 280;
++    const int extra_height = kInterfaceSize >= 2 ? (kInterfaceSize - 1) * 20 : 0;
++    const int card_height = (landscape ? 260 : 280) + extra_height;
++    const int card_step = card_height + (landscape ? 24 : 26);
+     const int pinned_y = about ? (landscape ? 798 : 2398)
+                                : (landscape ? 1010 : 2648);
+     lv_obj_set_pos(card, pinned ? 64 : column * (landscape ? 1016 : card_width + 32),
+--- a/aeraui/core/engine.cpp
++++ b/aeraui/core/engine.cpp
+@@ -329,10 +329,12 @@
+     } else {
+-      // A full-frame compositor is retained only as a safe non-DRM fallback.
++      // On fbdev keep a persistent LVGL image and redraw dirty rectangles.
++      // The flush callback still presents the complete composed image.
+       lv_display_set_color_format(
+           display_, direct_scanout_ ? LV_COLOR_FORMAT_XRGB8888
+                                     : LV_COLOR_FORMAT_ARGB8888);
+       lv_display_set_buffers(display_, draw_buffer_, nullptr,
+                              static_cast<uint32_t>(buffer_size_),
+-                             LV_DISPLAY_RENDER_MODE_FULL);
++                             direct_scanout_ ? LV_DISPLAY_RENDER_MODE_FULL
++                                             : LV_DISPLAY_RENDER_MODE_DIRECT);
+     }
+     lv_display_set_flush_cb(display_, FlushDisplay);
+@@ -819,10 +821,9 @@
+     ApplyStoredAppearance();
+-    lv_obj_t *boot_screen = lv_screen_active();
+-    CompleteBootScene(boot_screen);
++    CompleteBootScene(lv_screen_active());
+     lv_obj_t *decrypt = lv_obj_create(nullptr);
+     decrypt_scene_ = BuildDecryptScene(
+         decrypt, credential_type, file_based, user_id, pattern_grid_size,
+         HandleSceneAction, this);
+     on_home_ = false;
+-    lv_screen_load_anim(decrypt, LV_SCR_LOAD_ANIM_FADE_IN, 820, 0, true);
++    LoadNavigationScreen(decrypt, 220);
+   }
+@@ -842,13 +843,9 @@
+     }
+     interactive_ready_ = true;
+-    // Backend readiness starts both halves of one synchronized handoff: the
+-    // wordmark zooms on the global overlay while the functional home screen
+-    // fades up underneath it.
+-    lv_obj_t *boot_screen = lv_screen_active();
+-    CompleteBootScene(boot_screen);
++    CompleteBootScene(lv_screen_active());
+     lv_obj_t *home = lv_obj_create(nullptr);
+     BuildHomeScene(home, HandleSceneAction, this);
+     on_home_ = true;
+-    lv_screen_load_anim(home, LV_SCR_LOAD_ANIM_FADE_IN, 820, 0, true);
++    LoadNavigationScreen(home, 220);
+     if(RecoveryScreenLockStatus().configured)ShowLockScreen();
+   }
+@@ -2564,15 +2564,24 @@
+     recents_transition_active_ = false;
+   }
+ 
++  void LoadNavigationScreen(lv_obj_t *screen, unsigned int duration = 120) {
++    if (gpu_accelerated_) {
++      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, duration, 0, true);
++    } else {
++      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_NONE, 0, 0, true);
++    }
++  }
++
+   void ShowFastboot(bool mode_transition = false) {
+     current_tool_ = Action::kNone;
+     on_home_ = false;
+     lv_obj_t *screen = lv_obj_create(nullptr);
+     BuildFastbootScene(screen, HandleSceneAction, this);
+-    lv_screen_load_anim(screen,
+-        mode_transition ? LV_SCR_LOAD_ANIM_FADE_IN
+-                        : LV_SCR_LOAD_ANIM_FADE_ON,
+-        mode_transition ? 260 : 120, 0, true);
++    if (mode_transition) {
++      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_IN, 260, 0, true);
++    } else {
++      LoadNavigationScreen(screen, 120);
++    }
+   }
+ 
+   void DismissPowerMenu() {
+@@ -2713,7 +2722,7 @@
+         self->current_tool_ = Action::kFormatData;
+         lv_obj_t *screen = lv_obj_create(nullptr);
+         BuildFastbootFormatScene(screen, HandleSceneAction, self);
+-        lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++        self->LoadNavigationScreen(screen);
+         return;
+       }
+       if (action == Action::kRunOperation) {
+@@ -2840,7 +2849,7 @@
+       self->decrypt_scene_ = BuildDecryptScene(
+           screen, request.user.credential_type, true, request.user.id, 3,
+           HandleSceneAction, self, request.user.name);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       if (request.user.credential_type == 0)
+         self->StartDecryption("!");
+       return;
+@@ -2862,7 +2871,7 @@
+       self->current_tool_ = action;
+       lv_obj_t *screen = lv_obj_create(nullptr);
+       BuildSideloadScene(screen, HandleSceneAction, self);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       return;
+     }
+ 
+@@ -2881,7 +2890,7 @@
+       self->current_tool_ = Action::kFiles;
+       lv_obj_t *screen = lv_obj_create(nullptr);
+       BuildFilesScene(screen, HandleSceneAction, self);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       return;
+     }
+ 
+@@ -2891,7 +2900,7 @@
+       self->current_tool_ = Action::kPlugins;
+       lv_obj_t *screen = lv_obj_create(nullptr);
+       self->plugin_scene_ = BuildPluginScene(screen, HandleSceneAction, self);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       return;
+     }
+ 
+@@ -2901,7 +2910,7 @@
+       self->current_tool_ = Action::kPlugins;
+       lv_obj_t *screen = lv_obj_create(nullptr);
+       self->plugin_scene_ = BuildPluginScene(screen, HandleSceneAction, self);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       self->StartPlugin(GetPluginRequest());
+       return;
+     }
+@@ -2912,7 +2921,7 @@
+       self->current_tool_ = action;
+       lv_obj_t *screen = lv_obj_create(nullptr);
+       self->nas_scene_ = BuildNasScene(screen, HandleSceneAction, self);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       return;
+     }
+ 
+@@ -2927,7 +2936,7 @@
+       self->current_tool_ = action;
+       lv_obj_t *screen = lv_obj_create(nullptr);
+       BuildWebScene(screen, HandleSceneAction, self);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       return;
+     }
+ 
+@@ -2937,7 +2946,7 @@
+       self->current_tool_ = action;
+       lv_obj_t *screen = lv_obj_create(nullptr);
+       BuildRetroArchScene(screen, HandleSceneAction, self);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       return;
+     }
+ 
+@@ -2947,7 +2956,7 @@
+       self->current_tool_ = action;
+       lv_obj_t *screen = lv_obj_create(nullptr);
+       BuildDoomScene(screen, HandleSceneAction, self);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       return;
+     }
+ 
+@@ -2957,7 +2966,7 @@
+       self->current_tool_ = action;
+       lv_obj_t *screen = lv_obj_create(nullptr);
+       BuildTelegramScene(screen, HandleSceneAction, self);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       return;
+     }
+ 
+@@ -2967,7 +2976,7 @@
+       self->current_tool_ = action;
+       lv_obj_t *screen = lv_obj_create(nullptr);
+       BuildGalleryScene(screen, HandleSceneAction, self);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       return;
+     }
+ 
+@@ -2977,7 +2986,7 @@
+       self->current_tool_ = action;
+       lv_obj_t *screen = lv_obj_create(nullptr);
+       BuildMediaScene(screen, HandleSceneAction, self);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       return;
+     }
+ 
+@@ -2987,7 +2996,7 @@
+       self->current_tool_ = action;
+       lv_obj_t *screen = lv_obj_create(nullptr);
+       BuildStreamsScene(screen, HandleSceneAction, self);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       return;
+     }
+ 
+@@ -2997,7 +3006,7 @@
+       self->current_tool_ = action;
+       lv_obj_t *screen = lv_obj_create(nullptr);
+       BuildRecorderScene(screen, HandleSceneAction, self);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       return;
+     }
+ 
+@@ -3007,7 +3016,7 @@
+       self->current_tool_ = action;
+       lv_obj_t *screen = lv_obj_create(nullptr);
+       BuildAppVaultScene(screen, HandleSceneAction, self);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       return;
+     }
+ 
+@@ -3018,7 +3027,7 @@
+       lv_obj_t *screen = lv_obj_create(nullptr);
+       BuildGenericPluginScene(screen, GetSelectedPluginId(), HandleSceneAction,
+                               self);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       return;
+     }
+ 
+@@ -3029,7 +3038,7 @@
+       self->current_tool_ = action;
+       lv_obj_t *screen = lv_obj_create(nullptr);
+       BuildRootManagerScene(screen, HandleSceneAction, self);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       return;
+     }
+ 
+@@ -3039,7 +3048,7 @@
+       self->current_tool_ = action;
+       lv_obj_t *screen = lv_obj_create(nullptr);
+       BuildArtilleryScene(screen, HandleSceneAction, self);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       return;
+     }
+ 
+@@ -3049,7 +3058,7 @@
+       self->current_tool_ = action;
+       lv_obj_t *screen = lv_obj_create(nullptr);
+       BuildAboutScene(screen, HandleSceneAction, self);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       return;
+     }
+ 
+@@ -3059,7 +3068,7 @@
+       self->current_tool_ = action;
+       lv_obj_t *screen = lv_obj_create(nullptr);
+       BuildTerminalScene(screen, HandleSceneAction, self);
+-      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++      self->LoadNavigationScreen(screen);
+       return;
+     }
+ 
+@@ -3085,7 +3094,7 @@
+         self->current_tool_ = Action::kNone;
+         self->on_home_ = false;
+         BuildRebootScene(screen, HandleSceneAction, self);
+-        lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++        self->LoadNavigationScreen(screen);
+       } else if (opens_tool) {
+         self->on_home_ = false;
+         self->current_tool_ = action;
+@@ -3095,12 +3104,12 @@
+           BuildMobileDataScene(screen, HandleSceneAction, self);
+         else
+           BuildToolScene(screen, action, HandleSceneAction, self);
+-        lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++        self->LoadNavigationScreen(screen);
+       } else {
+         self->on_home_ = true;
+         self->current_tool_ = Action::kNone;
+         BuildHomeScene(screen, HandleSceneAction, self);
+-        lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++        self->LoadNavigationScreen(screen);
+       }
+       return;
+     }
+@@ -3133,10 +3142,11 @@
+     on_home_ = true;
+     lv_obj_t *screen = lv_obj_create(nullptr);
+     BuildHomeScene(screen, HandleSceneAction, this);
+-    lv_screen_load_anim(screen,
+-        mode_transition ? LV_SCR_LOAD_ANIM_FADE_IN
+-                        : LV_SCR_LOAD_ANIM_FADE_ON,
+-        mode_transition ? 260 : 140, 0, true);
++    if (mode_transition) {
++      lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_IN, 260, 0, true);
++    } else {
++      LoadNavigationScreen(screen, 140);
++    }
+   }
+ 
+   void ShowUpdates() {
+@@ -3145,7 +3155,7 @@
+     current_tool_ = Action::kUpdates;
+     lv_obj_t *screen = lv_obj_create(nullptr);
+     update_scene_ = BuildUpdateScene(screen, HandleSceneAction, this);
+-    lv_screen_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, true);
++    LoadNavigationScreen(screen);
+     lv_obj_update_layout(screen);
+     RefreshUpdateScene(update_scene_);
+   }
+@@ -3827,6 +3837,11 @@
+       gesture_navigate_back_ = false;
+       return;
+     }
++    if (accepted && !gpu_accelerated_) {
++      CancelEdgeSwipe();
++      NavigateBack(false);
++      return;
++    }
+     lv_anim_delete(this, SetEdgeGestureDepth);
+     lv_anim_t settle;
+     lv_anim_init(&settle);
+@@ -3950,6 +3965,13 @@
+ 
+     if (lv_display_flush_is_last(display)) {
+       gr_surface output = static_cast<gr_surface>(&surface);
++      if (self->transform_.IsScaled() && gr_blit_fullscreen_scaled(output)) {
++        gr_flip();
++        self->TrackSubmittedFrame();
++        recorder::CapturePresentedFrame();
++        lv_display_flush_ready(display);
++        return;
++      }
+       gr_surface scaled = nullptr;
+       int32_t output_width = self->width_;
+       int32_t output_height = self->height_;
+--- a/aeraui/platform/aera_backend.cpp
++++ b/aeraui/platform/aera_backend.cpp
+@@ -652,11 +652,8 @@
+ void RecoveryClearEfispAblAcknowledgement() { aera_efisp::ClearAblExitAcknowledgement(); }
+ 
+ std::string RecoverySlot() {
+-#ifdef AB_OTA_UPDATER
+-  return PartitionManager.Get_Active_Slot_Display();
+-#else
++  // The r8s recovery has a dedicated, unsuffixed partition.
+   return {};
+-#endif
+ }
+ std::string RecoveryBootSlot() {
+   const auto suffix = android::base::GetProperty("ro.boot.slot_suffix", "");
+@@ -2533,17 +2530,19 @@
+ InterfaceSize RecoveryInterfaceSize() {
+   LoadAeraPreferencesIfAvailable();
+   const int value = std::clamp(
+-      DataManager::GetIntValue("aera_interface_size"), 0, 3);
+-  // DataManager returns zero for an unset integer. Preserve today's UI as the
+-  // default by storing human-readable names and treating empty as Normal.
++      DataManager::GetIntValue("aera_interface_size"), 0, static_cast<int>(InterfaceSize::kExtraLarge));
+   const std::string stored = DataManager::GetStrValue("aera_interface_size");
+-  return stored.empty() ? InterfaceSize::kNormal
++  return stored.empty() ? InterfaceSize::kLarge
+                         : static_cast<InterfaceSize>(value);
+ }
+ bool RecoverySetInterfaceSize(InterfaceSize size) {
+   const int value = static_cast<int>(size);
+-  return value >= 0 && value <= 3 &&
+-      DataManager::SetValue("aera_interface_size", value, 1) == 0;
++  if (value < 0 || value > static_cast<int>(InterfaceSize::kExtraLarge)) return false;
++  const std::string previous = DataManager::GetStrValue("aera_interface_size");
++  if (DataManager::SetValue("aera_interface_size", value, 1) != 0) return false;
++  if (SaveAeraPreferences()) return true;
++  DataManager::SetValue("aera_interface_size", previous, 1);
++  return false;
+ }
+ KeyboardLayout RecoveryKeyboardLayout() {
+   LoadAeraPreferencesIfAvailable();
+@@ -2990,7 +2989,7 @@
+   preferences.surface_style = 1;
+   preferences.tinted_icon_backgrounds = 0;
+   preferences.themed_home_icons = 0;
+-  preferences.interface_size = 1;
++  preferences.interface_size = static_cast<int>(InterfaceSize::kLarge);
+   preferences.language = AERA_DEFAULT_LANGUAGE;
+   preferences.keyboard_layout = "qwerty";
+   preferences.home_grid_columns = 3;
+@@ -3055,8 +3054,9 @@
+   preferences.themed_home_icons =
+       DataManager::GetIntValue("aera_themed_home_icons") != 0 ? 1 : 0;
+   const std::string interface_size = DataManager::GetStrValue("aera_interface_size");
+-  preferences.interface_size =
+-      interface_size.empty() ? 1 : std::clamp(atoi(interface_size.c_str()), 0, 3);
++  if (!interface_size.empty()) {
++    preferences.interface_size = std::clamp(atoi(interface_size.c_str()), 0, static_cast<int>(InterfaceSize::kExtraLarge));
++  }
+   preferences.language = DataManager::GetStrValue("tw_language");
+   preferences.ui_font = DataManager::GetStrValue("aera_ui_font");
+   if (!ValidLanguage(preferences.language)) preferences.language = AERA_DEFAULT_LANGUAGE;
+@@ -3267,7 +3267,8 @@
+     if (!ParseInteger(value, 0, 1, &parsed)) return false;
+     preferences->themed_home_icons = parsed;
+   } else if (key == "interface_size") {
+-    if (!ParseInteger(value, 0, 3, &parsed)) return false;
++    if (!ParseInteger(value, 0, static_cast<int>(InterfaceSize::kExtraLarge), &parsed))
++      return false;
+     preferences->interface_size = parsed;
+   } else if (key == "language") {
+     if (!ValidLanguage(value)) return false;
+--- a/minuitwrp/include/minuitwrp/minui.h
++++ b/minuitwrp/include/minuitwrp/minui.h
+@@ -103,6 +103,7 @@
+ void gr_ttf_dump_stats(void);
+ 
+ void gr_blit(gr_surface source, int sx, int sy, int w, int h, int dx, int dy);
++bool gr_blit_fullscreen_scaled(gr_surface source);
+ void gr_blit_rotated(gr_surface source, int sx, int sy, int w, int h, int dx, int dy, int angle);
+ unsigned int gr_get_width(gr_surface surface);
+ unsigned int gr_get_height(gr_surface surface);
+--- a/minuitwrp/graphics.cpp
++++ b/minuitwrp/graphics.cpp
+@@ -34,5 +34,9 @@
+ #include <cutils/properties.h>
+ #include <pixelflinger/pixelflinger.h>
++#if defined(__aarch64__)
++#include <arm_neon.h>
++#endif
++
+ #include "minuitwrp/placement.h"
+ #include "minuitwrp/minui.h"
+ #include "graphics.h"
+@@ -371,6 +375,99 @@
+         gl->enable(gl, GGL_BLEND);
+ }
+ 
++#if defined(__aarch64__)
++static uint32x4_t mix_pixels(uint32x4_t first, uint32x4_t second, uint8_t weight)
++{
++    const auto a = vreinterpretq_u8_u32(first);
++    const auto b = vreinterpretq_u8_u32(second);
++    const auto wa = vdup_n_u8(256 - weight);
++    const auto wb = vdup_n_u8(weight);
++    const auto lo = vmlal_u8(vmull_u8(vget_low_u8(a), wa), vget_low_u8(b), wb);
++    const auto hi = vmlal_u8(vmull_u8(vget_high_u8(a), wa), vget_high_u8(b), wb);
++    return vreinterpretq_u32_u8(vcombine_u8(vrshrn_n_u16(lo, 8), vrshrn_n_u16(hi, 8)));
++}
++
++static bool scale_three_quarters(const GGLSurface& source, GRSurface& destination)
++{
++    if (source.format != destination.format || source.format != GGL_PIXEL_FORMAT_BGRA_8888 ||
++        !destination.data || destination.pixel_bytes != sizeof(uint32_t) ||
++        source.width % 16 != 0 || source.height % 4 != 0 ||
++        source.width / 4 * 3 != destination.width ||
++        source.height / 4 * 3 != destination.height)
++        return false;
++
++    // With pixel centers aligned, each group of four source pixels maps to
++    // three with fractional weights 1/6, 1/2, and 5/6 on each axis.
++    static constexpr uint8_t weights[] = {43, 128, 213};
++    static constexpr unsigned int starts[] = {0, 1, 2};
++    const auto* input = reinterpret_cast<const uint32_t*>(source.data);
++    auto* output = reinterpret_cast<uint32_t*>(destination.data);
++    for (unsigned int src_y = 0, dst_y = 0; src_y < source.height; src_y += 4) {
++        for (unsigned int phase = 0; phase < 3; ++phase, ++dst_y) {
++            const auto* upper = input + (src_y + starts[phase]) * source.stride;
++            const auto* lower = upper + source.stride;
++            auto* target = output + dst_y * (destination.row_bytes / sizeof(uint32_t));
++            for (unsigned int src_x = 0, dst_x = 0; src_x < source.width;
++                 src_x += 16, dst_x += 12) {
++                const auto a = vld4q_u32(upper + src_x);
++                const auto b = vld4q_u32(lower + src_x);
++                uint32x4_t column[4];
++                for (unsigned int i = 0; i < 4; ++i)
++                    column[i] = mix_pixels(a.val[i], b.val[i], weights[phase]);
++                const uint32x4x3_t pixels{{
++                    mix_pixels(column[0], column[1], weights[0]),
++                    mix_pixels(column[1], column[2], weights[1]),
++                    mix_pixels(column[2], column[3], weights[2]),
++                }};
++                vst3q_u32(target + dst_x, pixels);
++            }
++        }
++    }
++    return true;
++}
++#endif
++
++// AERA submits a fully composed frame. Scale directly into the current
++// framebuffer draw surface instead of allocating and blitting an intermediate.
++bool gr_blit_fullscreen_scaled(gr_surface source)
++{
++    if (source == nullptr || gr_context == nullptr || gr_draw == nullptr ||
++        gr_rotation != 0 || overscan_offset_x != 0 || overscan_offset_y != 0 ||
++        gr_clip_stack_depth != 0 || gr_draw->width <= 0 || gr_draw->height <= 0)
++        return false;
++
++    auto* texture = static_cast<GGLSurface*>(source);
++    if (texture->data == nullptr || texture->width == 0 || texture->height == 0)
++        return false;
++#if defined(__aarch64__)
++    if (scale_three_quarters(*texture, *gr_draw))
++        return true;
++#endif
++
++    auto* gl = gr_context;
++    gl->bindTexture(gl, texture);
++    gl->disable(gl, GGL_BLEND);
++    gl->texParameteri(gl, GGL_TEXTURE_2D, GGL_TEXTURE_MIN_FILTER, GGL_LINEAR);
++    gl->texParameteri(gl, GGL_TEXTURE_2D, GGL_TEXTURE_MAG_FILTER, GGL_LINEAR);
++    gl->texParameteri(gl, GGL_TEXTURE_2D, GGL_TEXTURE_WRAP_S, GGL_CLAMP);
++    gl->texParameteri(gl, GGL_TEXTURE_2D, GGL_TEXTURE_WRAP_T, GGL_CLAMP);
++    gl->texEnvi(gl, GGL_TEXTURE_ENV, GGL_TEXTURE_ENV_MODE, GGL_REPLACE);
++    gl->texGeni(gl, GGL_S, GGL_TEXTURE_GEN_MODE, GGL_AUTOMATIC);
++    gl->texGeni(gl, GGL_T, GGL_TEXTURE_GEN_MODE, GGL_AUTOMATIC);
++    gl->enable(gl, GGL_TEXTURE_2D);
++    int32_t gradients[8]{};
++    gradients[1] = (static_cast<int64_t>(texture->width) << 16) / gr_draw->width;
++    gradients[5] = (static_cast<int64_t>(texture->height) << 16) / gr_draw->height;
++    gl->texCoordGradScale8xv(gl, 0, gradients);
++    gl->recti(gl, 0, 0, gr_draw->width, gr_draw->height);
++
++    gl->disable(gl, GGL_TEXTURE_2D);
++    gl->texParameteri(gl, GGL_TEXTURE_2D, GGL_TEXTURE_MIN_FILTER, GGL_NEAREST);
++    gl->texParameteri(gl, GGL_TEXTURE_2D, GGL_TEXTURE_MAG_FILTER, GGL_NEAREST);
++    gl->enable(gl, GGL_BLEND);
++    return true;
++}
++
+ void gr_blit(gr_surface source, int sx, int sy, int w, int h, int dx, int dy)
+ {
+     if (gr_context == NULL) {
+--- a/etc/init.rc
++++ b/etc/init.rc
+@@ -3,6 +3,7 @@
+ import /init.recovery.mksh.rc
+ import /init.recovery.usb.rc
+ import /init.recovery.service.rc
++import /init.recovery.r8s-wlan.rc
+ import /init.recovery.${ro.hardware}.rc
+ 
+ # Device trees optionally supply this provider; generic AERA only consumes its

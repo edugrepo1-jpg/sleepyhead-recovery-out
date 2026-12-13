@@ -1,0 +1,21 @@
+on property:sys.aera.wlan.up=1
+    setprop sys.aera.wlan.prepared 0
+    setprop sys.aera.wlan.up 0
+    start aera-r8s-wlan-prepare
+
+on property:sys.aera.wlan.prepared=1
+    start wpa_supplicant
+
+service aera-r8s-wlan-prepare /system/bin/sh /system/etc/aera/r8s-wlan-prepare.sh
+    user root
+    group root
+    seclabel u:r:recovery:s0
+    disabled
+    oneshot
+
+service wpa_supplicant /system/bin/wpa_supplicant -iwlan0 -Dnl80211 -c/system/etc/aera/r8s-wpa_supplicant.conf
+    user root
+    group root wifi inet net_admin net_raw
+    seclabel u:r:recovery:s0
+    disabled
+    oneshot

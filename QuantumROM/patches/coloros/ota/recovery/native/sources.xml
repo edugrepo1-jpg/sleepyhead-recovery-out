@@ -8,10 +8,9 @@
   <remove-project path="kernel/prebuilts/common-modules/trusty/6.6/arm64" optional="true" />
   <remove-project path="kernel/prebuilts/common-modules/trusty/6.12/arm64" optional="true" />
   <remove-project path="prebuilts/bazel/darwin-x86_64" optional="true" />
-  <!-- Keep C-Suite module definitions and the VTS build config used by build/make. -->
+  <!-- Keep C-Suite and VTS definitions used by build/make and assemble_vintf. -->
   <remove-project path="test/dittosuite" optional="true" />
   <remove-project path="test/robolectric-extensions" optional="true" />
-  <remove-project path="test/vts-testcase/hal" optional="true" />
   <!-- Certification suites, virtual devices and their kernel images are outside the Galaxy recovery build. -->
   <remove-project path="cts" optional="true" />
   <remove-project path="prebuilts/android-emulator" optional="true" />

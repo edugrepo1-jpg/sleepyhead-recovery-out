@@ -1,0 +1,1552 @@
+--- a/aera_remote/client/pc/index.html
++++ b/aera_remote/client/pc/index.html
+@@ -114,7 +114,7 @@
+ <svg class="sprite" xmlns="http://www.w3.org/2000/svg"><symbol id="upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></symbol><symbol id="file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6"/></symbol><symbol id="close" viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></symbol><symbol id="check" viewBox="0 0 24 24"><path d="m20 6-11 11-5-5"/></symbol><symbol id="download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol><symbol id="power" viewBox="0 0 24 24"><path d="M12 2v10M18.36 6.64a9 9 0 1 1-12.73 0"/></symbol><symbol id="shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11"/></symbol></svg>
+ <header><div class="top"><div class="brand"><span class="wordmark">Project Sleepyhead</span><span class="divider"></span><div><h1>PC Connection</h1><div class="small muted">Recovery workspace</div></div></div><div class="top-actions"><span class="connection" id="connection">Not connected</span><button class="quiet" hidden id="disconnect" title="Disconnect this browser" aria-label="Disconnect this browser"><svg class="icon"><use href="#power"/></svg></button></div></div></header>
+ <main>
+-<div class="device-line"><div><div class="device-name" id="device">Project Sleepyhead Recovery</div><div class="metadata"><span>Version <b id="version">--</b></span><span>Active slot <b id="slot">--</b></span><span id="access">Awaiting connection</span></div></div><svg class="icon muted" aria-hidden="true"><use href="#shield"/></svg></div>
++<div class="device-line"><div><div class="device-name" id="device">Project Sleepyhead Recovery</div><div class="metadata"><span>Version <b id="version">--</b></span><span id="activeSlotField" hidden>Active slot <b id="slot">--</b></span><span id="access">Awaiting connection</span></div></div><svg class="icon muted" aria-hidden="true"><use href="#shield"/></svg></div>
+ <div id="notice" class="notice" hidden role="status" aria-live="polite"></div>
+ <nav id="workspaceTabs" class="tabs" aria-label="Recovery tools" hidden>
+ <button data-tab="install" class="selected" aria-pressed="true">Install</button>
+@@ -128,7 +128,7 @@
+ <div id="workspace" class="workspace" hidden>
+ <section><div class="section-title"><h2>Package</h2><span class="small muted">ZIP / IMG / AERAP</span></div><input type="file" id="fileInput" accept=".zip,.img,.aerap" hidden><div id="drop" class="drop" tabindex="0" role="button" aria-label="Choose a ZIP, IMG or AERAP file"><svg class="icon"><use href="#upload"/></svg><h3>Drop a ZIP, image or plugin</h3><span class="small muted">or choose a file</span></div><div id="fileInfo" class="file" hidden><svg class="icon"><use href="#file"/></svg><div style="min-width:0"><div class="file-name" id="fileName"></div><div class="file-details" id="fileDetails"></div></div><button id="removeFile" class="quiet" title="Remove selected file" aria-label="Remove selected file"><svg class="icon"><use href="#close"/></svg></button></div>
+ <div id="packageInfo" class="package-info" hidden></div>
+-<div class="fields"><div><label for="storage">Transfer storage</label><select id="storage"></select><div id="storageEmpty" class="storage-empty" hidden>Unlock internal storage in recovery before transferring installation files.</div></div><div id="imageFields" class="pair-fields" hidden><div><label for="partition">Image partition</label><select id="partition"><option value="">Select partition</option></select></div><div><label for="slots">Slot target</label><select id="slots"><option value="current">Current slot</option><option value="both">Both slots</option></select></div></div></div>
++<div class="fields"><div><label for="storage">Transfer storage</label><select id="storage"></select><div id="storageEmpty" class="storage-empty" hidden>Unlock internal storage in recovery before transferring installation files.</div></div><div id="imageFields" class="pair-fields" hidden><div><label for="partition">Image partition</label><select id="partition"><option value="">Select partition</option></select></div><div id="imageSlotsField" hidden><label for="slots">Slot target</label><select id="slots"><option value="current">Current slot</option><option value="both">Both slots</option></select></div></div></div>
+ <div class="actions"><button id="transfer" class="primary" disabled><svg class="icon"><use href="#upload"/></svg><span id="transferLabel">Transfer &amp; install</span></button><button id="install" class="primary" hidden disabled><svg class="icon"><use href="#check"/></svg>Install ZIP</button><button id="cancel" class="quiet" hidden><svg class="icon"><use href="#close"/></svg>Discard transfer</button></div>
+ </section>
+ <section><div class="section-title"><h2>Activity</h2><span class="small muted" id="jobId"></span></div><div class="status-head"><span class="status-symbol"><svg class="icon"><use id="statusIcon" href="#upload"/></svg></span><div><div class="status-title" id="statusTitle">Ready</div><div class="status-detail" id="statusDetail">No active transfer</div></div></div><div class="progress-meta"><span id="progressLabel">Transfer</span><span class="percent" id="percent">0%</span></div><progress id="progress" max="100" value="0"></progress><div class="transfer-meta"><span id="bytes">--</span><span id="speed">--</span></div><div id="installerPrompt" class="prompt" hidden><h3 id="promptTitle"></h3><p id="promptText"></p><div class="actions"><button id="promptDecline"></button><button class="primary" id="promptAccept"></button></div></div><div class="log-title"><h3>Installer output</h3><button id="saveLog" class="quiet" title="Download installer log" aria-label="Download installer log"><svg class="icon"><use href="#download"/></svg></button></div><pre id="log" class="log" tabindex="0">No installer output yet.</pre></section>
+@@ -136,7 +136,7 @@
+ <div class="section-title"><h2>Root Manager</h2><span class="small muted" id="rootTarget">init_boot</span></div>
+ <div id="rootUnavailable" class="notice" hidden></div>
+ <div class="fields"><div><label for="rootProvider">Provider</label><select id="rootProvider"><option value="kernelsu">KernelSU</option><option value="next">KernelSU Next</option><option value="sukisu">SukiSU Ultra</option></select></div>
+-<div><label for="rootSlot">Target slot</label><select id="rootSlot"><option value="">Select slot</option></select></div></div>
++<div id="rootSlotsField" hidden><label for="rootSlot">Target slot</label><select id="rootSlot"><option value="">Select slot</option></select></div></div>
+ <div class="root-actions"><button id="rootInspect">Inspect target</button><button id="rootRefresh"><svg class="icon"><use href="#refresh"/></svg>Check latest release</button><button id="rootPatch" class="primary"><svg class="icon"><use href="#shield"/></svg>Patch root</button><button id="rootManager"><svg class="icon"><use href="#download"/></svg>Install manager APK</button><button id="rootRollback" class="danger">Restore root backup</button></div>
+ <div id="rootInspection" class="root-inspection" hidden aria-live="polite"></div>
+ <div class="context-note">Target-slot kernel matching. Verified rollback backup before patching. No automatic slot switch or reboot.</div>
+@@ -207,7 +207,7 @@
+ <script src="/sha256.js"></script>
+ <svg class="sprite" xmlns="http://www.w3.org/2000/svg"><symbol id="refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5"/></symbol><symbol id="up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M12 5v14"/></symbol><symbol id="folder-plus" viewBox="0 0 24 24"><path d="M20 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2ZM12 10v6M9 13h6"/></symbol><symbol id="folder" viewBox="0 0 24 24"><path d="M20 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2Z"/></symbol><symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6l-1 14H6L5 6M9 6V3h6v3M10 10v6M14 10v6"/></symbol></svg>
+ <dialog id="actionConfirm"><h2 id="actionTitle"></h2><p id="actionText"></p><div id="actionField" class="fields" hidden><label for="actionName">Name</label><input id="actionName" maxlength="255" autocomplete="off"></div><div class="dialog-actions"><button id="actionCancel">Cancel</button><button id="actionRun" class="primary">Confirm</button></div></dialog>
+-<dialog id="localImageConfirm"><h2>Image target</h2><p id="localImageName"></p><div class="fields"><div><label for="localImagePartition">Image partition</label><select id="localImagePartition"></select></div><div><label for="localImageSlots">Slot target</label><select id="localImageSlots"><option value="current">Current slot</option><option value="both">Both slots</option></select></div></div><div class="dialog-actions"><button id="localImageCancel">Cancel</button><button id="localImageReview" class="primary">Review image</button></div></dialog>
++<dialog id="localImageConfirm"><h2>Image target</h2><p id="localImageName"></p><div class="fields"><div><label for="localImagePartition">Image partition</label><select id="localImagePartition"></select></div><div id="localImageSlotsField" hidden><label for="localImageSlots">Slot target</label><select id="localImageSlots"><option value="current">Current slot</option><option value="both">Both slots</option></select></div></div><div class="dialog-actions"><button id="localImageCancel">Cancel</button><button id="localImageReview" class="primary">Review image</button></div></dialog>
+ <script>
+ 'use strict';
+ const $=id=>document.getElementById(id);
+@@ -238,7 +238,7 @@
+     const sha256=await hashFile(file);
+     if(state.cancelled)return;
+     const job=await api('prepare',{name:file.name,bytes:file.size,kind:state.saveFolder?'file':packageKind(file.name),sha256,
+-      storage:state.saveFolder?state.saveRoot:$('storage').value,folder:state.saveFolder||'',partition:$('partition').value,both_slots:$('slots').value==='both'});
++      storage:state.saveFolder?state.saveRoot:$('storage').value,folder:state.saveFolder||'',partition:$('partition').value,both_slots:state.info?.supports_ab===true&&!$('slots').disabled&&$('slots').value==='both'});
+     state.job=job;
+     if(state.cancelled){await api('cancel',{id:job.id});return}
+     const received=await new Promise((resolve,reject)=>{
+@@ -272,7 +272,7 @@
+   finally{state.upload=null;state.busy=false;controls();await refresh().catch(()=>{})}
+ }
+ function reviewLine(label,value){const row=document.createElement('div'),term=document.createElement('dt'),detail=document.createElement('dd');term.textContent=label;detail.textContent=value;row.append(term,detail);$('review').append(row)}
+-function showConfirmation(){if(state.job?.phase!=='ready')return;$('review').replaceChildren();reviewLine('File',state.job.name);reviewLine('Size',size(state.job.bytes));if(state.job.partition){reviewLine('Partition',state.job.partition);reviewLine('Slots',state.job.both_slots?'Both slots':`Current slot (${state.info.slot})`)}else reviewLine('Device',state.info.device);$('confirmTitle').textContent=state.job.partition?'Confirm image flash':'Confirm ZIP installation';$('confirmInstall').textContent=state.job.partition?'Flash image':'Install ZIP';$('confirm').showModal()}
++function showConfirmation(){if(state.job?.phase!=='ready')return;$('review').replaceChildren();reviewLine('File',state.job.name);reviewLine('Size',size(state.job.bytes));if(state.job.partition){reviewLine('Partition',state.job.partition);if(state.info.supports_ab===true&&state.info.partitions.some(p=>p.path===state.job.partition&&p.slot_select&&!p.logical))reviewLine('Slots',state.job.both_slots?'Both slots':`Current slot (${state.info.slot})`)}else reviewLine('Device',state.info.device);$('confirmTitle').textContent=state.job.partition?'Confirm image flash':'Confirm ZIP installation';$('confirmInstall').textContent=state.job.partition?'Flash image':'Install ZIP';$('confirm').showModal()}
+ async function install(){if(state.job?.phase!=='ready')return;$('confirmInstall').disabled=true;try{updateJob(await api('install',{id:state.job.id,confirm:true}));$('confirm').close();notice('')}catch(error){notice(error.message);$('confirm').close()}finally{$('confirmInstall').disabled=false}}
+ async function discard(){
+   if(state.job?.phase==='installing'||state.job?.owned===false)return;
+--- a/aera_remote/client/pc/workspace.js
++++ b/aera_remote/client/pc/workspace.js
+@@ -42,7 +42,7 @@
+   workspace.urlConfirmation='';state.busy=true;state.cancelled=false;controls();notice('');
+   try {
+     const job=await api('download',{url:file.url,name:file.name,kind:packageKind(file.name),storage:$('storage').value,
+-      partition:$('partition').value,both_slots:$('slots').value==='both'});
++      partition:$('partition').value,both_slots:state.info?.supports_ab===true&&!$('slots').disabled&&$('slots').value==='both'});
+     state.file=null;state.busy=false;updateJob(job);
+   }catch(error){notice(error.message)}
+   finally{state.busy=false;controls()}
+@@ -151,7 +151,9 @@
+     $('removeFile').disabled=true;$('drop').setAttribute('aria-disabled','true');
+   }
+   const imageTarget=state.info?.partitions.find(partition=>partition.path===$('partition').value);
+-  if(imageTarget&&!imageTarget.slot_select){$('slots').disabled=true;$('slots').value='current';}
++  const imageSlots=state.info?.supports_ab===true&&!!imageTarget?.slot_select&&!imageTarget.logical;
++  $('imageSlotsField').hidden=!imageSlots;
++  if(!imageSlots){$('slots').disabled=true;$('slots').value='current';}
+   const blocked = !state.connected || activeJob() || workspace.batchDownload || !!state.info?.busy;
+   for (const id of ['rootInspect','rootRefresh','rootPatch','rootRollback','rootManager'])
+     $(id).disabled = blocked || !state.info?.root_available || !!state.info?.locked || !$('rootSlot').value;
+@@ -182,17 +184,22 @@
+ const originalUpdateInfo = updateInfo;
+ updateInfo = function(info) {
+   originalUpdateInfo(info);
+-  document.querySelector('[data-tab="root"]').hidden = !info.root_enabled;
+-  if (!info.root_enabled && workspace.tab === 'root') showTab('install');
++  const supportsAb=info.supports_ab===true, rootEnabled=supportsAb&&info.root_enabled;
++  $('activeSlotField').hidden=!supportsAb;
++  $('rootSlotsField').hidden=!rootEnabled;
++  document.querySelector('[data-tab="root"]').hidden=!rootEnabled;
++  if (!rootEnabled && workspace.tab === 'root') showTab('install');
+   $('workspaceTabs').hidden = !state.connected;
+   options($('fileStorage'),info.storages||[],s=>`${s.name} / ${size(s.free)} free`);
+-  const slotSignature = `${info.boot_slot}|${info.slot}`;
++  const slotSignature = `${rootEnabled}|${info.boot_slot}|${info.slot}`;
+   if ($('rootSlot').dataset.signature !== slotSignature) {
+     const selected = $('rootSlot').value; $('rootSlot').replaceChildren();
+     const active = (info.slot||'').toLowerCase().replace(/^_/,'') || info.boot_slot || '';
+-    $('rootSlot').add(new Option('Select slot',''));
+-    for (const slot of ['a','b']) $('rootSlot').add(new Option(`Slot ${slot.toUpperCase()}${slot===active?' / active':' / inactive'}${slot===info.boot_slot?' / running recovery':''}`,slot));
+-    $('rootSlot').value = workspace.slotChosen && selected ? selected : active;
++    if(rootEnabled){
++      $('rootSlot').add(new Option('Select slot',''));
++      for (const slot of ['a','b']) $('rootSlot').add(new Option(`Slot ${slot.toUpperCase()}${slot===active?' / active':' / inactive'}${slot===info.boot_slot?' / running recovery':''}`,slot));
++      $('rootSlot').value = workspace.slotChosen && selected ? selected : active;
++    }
+     $('rootSlot').dataset.signature = slotSignature;
+   }
+   $('rootTarget').textContent = $('rootSlot').value ? 'init_boot_'+$('rootSlot').value : 'init_boot';
+@@ -204,7 +211,7 @@
+   const uptime = Math.floor(parseFloat(info.uptime||'0') / 60);
+   const values = [
+     ['Device',info.device],['Version',info.version],['Kernel',info.kernel],['Architecture',info.architecture],
+-    ['Recovery slot',info.boot_slot?.toUpperCase()||'Unknown'],['Selected slot',info.slot||'--'],
++    ...(supportsAb?[['Recovery slot',info.boot_slot?.toUpperCase()||'Unknown'],['Selected slot',info.slot||'--']]:[]),
+     ['Storage',info.locked?'Locked':'Unlocked'],['Battery',info.battery?`${info.battery}% / ${info.battery_status||''}`:'Unavailable'],
+     ['Memory',memory&&total?`${size(Number(memory[1])*1024)} available / ${size(Number(total[1])*1024)}`:'Unavailable'],
+     ['Uptime',`${Math.floor(uptime/60)}h ${uptime%60}m`],
+@@ -342,7 +349,10 @@
+   }
+ };
+ const originalConfirmation = showConfirmation;
+-const installationMethod=()=>$('installMethodFields').hidden?'normal':$('installMethod').value;
++const installationMethod=()=>{
++  const option=$('installMethod').selectedOptions[0];
++  return $('installMethodFields').hidden||!option||option.disabled?'normal':option.value;
++};
+ const selectedPayloadImages=()=>Array.from($('payloadChoices').querySelectorAll('input:checked')).map(input=>input.value);
+ function renderPayloadSelection() {
+   const method=installationMethod(),info=state.job?.package_info;
+@@ -372,6 +382,7 @@
+   const info=state.job?.package_info;
+   const method=installationMethod(),extract=method==='extract',advanced=['selected','direct','extract'].includes(method);
+   $('confirmInstall').disabled=state.job?.phase!=='ready'||workspace.confirming||workspace.cancellingConfirmation||
++    (state.info?.supports_ab!==true&&(method==='fast'||(advanced&&!extract)))||
+     !!info?.error||(!extract&&(info?.arb_decision==='downgrade'||
+       (info?.arb_decision==='upgrade'&&!$('arbAcknowledged').checked)))||
+     (info?.plugin&&info?.unofficial&&!$('pluginAcknowledged').checked)||
+@@ -418,9 +429,6 @@
+       'This plugin is not verified by the AERA signing key. Install it only if you trust its source.':
+       'Install this verified AERA plugin in persistent storage. No partitions will be flashed.';
+   }
+-  if(state.job?.partition&&!state.info?.partitions.find(target=>target.path===state.job.partition)?.slot_select){
+-    for(const row of $('review').children)if(row.firstElementChild.textContent==='Slots')row.lastElementChild.textContent='Single partition';
+-  }
+   const imageWarning=state.job?.partition?'Flashing overwrites the selected partition. A wrong image or firmware rollback can leave the device unbootable.':'';
+   if(imageWarning)$('confirmWarning').textContent=imageWarning;
+   renderPackageInfo($('confirmPackage'),info);
+@@ -434,10 +442,14 @@
+   workspace.installWarning=$('confirmWarning').textContent;
+   $('installMethod').value='normal';$('fastAcknowledged').checked=false;
+   $('installMethodFields').hidden=!info?.is_payload||!!info?.incremental;
+-  $('installMethod').options[1].disabled=!info?.fast_available;
+-  for(const option of Array.from($('installMethod').options).slice(2))
+-    option.disabled=!info?.advanced_available||(option.value==='direct'&&!info?.direct_available);
+-  $('fastUnavailable').hidden=!!info?.fast_available||!info?.is_payload;
++  const supportsAb=state.info?.supports_ab===true;
++  for(const option of $('installMethod').options){
++    const writesSlot=['fast','direct','selected'].includes(option.value);
++    option.hidden=writesSlot&&!supportsAb;
++    option.disabled=option.hidden||(option.value==='fast'?!info?.fast_available:
++      option.value!=='normal'&&(!info?.advanced_available||(option.value==='direct'&&!info?.direct_available)));
++  }
++  $('fastUnavailable').hidden=!supportsAb||!!info?.fast_available||!info?.is_payload;
+   $('fastUnavailable').textContent=info?.fast_reason||'Use normal installation for this package.';
+   renderPayloadSelection();updateInstallationChoice();
+ };
+@@ -495,6 +507,7 @@
+ for(const button of $('workspaceTabs').children) button.onclick=()=>showTab(button.dataset.tab);
+ $('rootSlot').onchange=()=>{ workspace.slotChosen=true;$('rootTarget').textContent='init_boot_'+$('rootSlot').value;renderRootInspection(state.job||{});controls(); };
+ async function rootOperation(action) {
++  if (state.info?.supports_ab!==true||!state.info.root_available||state.info.locked) return;
+   const slot=$('rootSlot').value,provider=$('rootProvider').value;
+   const run=async()=>{notice('');updateJob(await api('root',{action,slot,provider,confirm:true}));};
+   if(action==='inspect'||action==='refresh') {try{await run()}catch(error){notice(error.message)}return}
+@@ -606,14 +619,16 @@
+ function updateLocalImageTarget(){
+   const partition=state.info?.partitions.find(item=>item.path===$('localImagePartition').value);
+   $('localImageReview').disabled=!partition;
+-  $('localImageSlots').disabled=!!partition?.logical||!partition?.slot_select;
++  const slots=state.info?.supports_ab===true&&!!partition?.slot_select&&!partition.logical;
++  $('localImageSlotsField').hidden=!slots;
++  $('localImageSlots').disabled=!slots;
+   if($('localImageSlots').disabled)$('localImageSlots').value='current';
+ }
+ $('localImagePartition').onchange=updateLocalImageTarget;
+ $('localImageCancel').onclick=()=>$('localImageConfirm').close();
+ $('localImageReview').onclick=()=>{
+   if($('localImageReview').disabled)return;
+-  const target={partition:$('localImagePartition').value,both_slots:$('localImageSlots').value==='both'};
++  const target={partition:$('localImagePartition').value,both_slots:!$('localImageSlots').disabled&&$('localImageSlots').value==='both'};
+   $('localImageConfirm').close();prepareExistingFile(workspace.selected,target);
+ };
+ $('fileStorage').onchange=()=>{workspace.folder=null;loadFolder($('fileStorage').value)};
+@@ -831,7 +846,7 @@
+ }
+ function renderPackageInfo(panel,info){
+   panel.hidden=!info||!Object.keys(info).length;
+-  const signature=JSON.stringify(info||{});if(panel.dataset.signature===signature)return;
++  const signature=JSON.stringify([state.info?.supports_ab===true,info||{}]);if(panel.dataset.signature===signature)return;
+   panel.dataset.signature=signature;panel.replaceChildren();if(panel.hidden)return;
+   if(info.error){const error=document.createElement('div');error.className='notice error';error.textContent=info.error;panel.append(error);return;}
+   if(info.plugin){
+@@ -866,7 +881,7 @@
+     ['Expanded images',size(info.expanded_bytes)],['Format revision',info.format],['Dynamic partitions',info.dynamic_partitions?'Yes':'No'],
+     ['Snapshots',info.snapshots?'Requested by package':'Not requested'],['Virtual A/B compression',info.compression?'Requested by package':'Not requested'],
+     ['Operations',info.operations],['Operation types',info.operation_types],['ARB source',info.arb_detail],
+-    ['Slot A ARB',info.slot_a_arb],['Slot B ARB',info.slot_b_arb]]);
++    ...(state.info?.supports_ab===true?[['Slot A ARB',info.slot_a_arb],['Slot B ARB',info.slot_b_arb]]:[])]);
+   const heading=document.createElement('h3');heading.textContent='Partitions';details.append(heading);
+   rows(details,(info.partitions||[]).map(partition=>[partition.name,size(partition.bytes)]));panel.append(details);
+ }
+--- a/aera_remote/pc_connection.cpp
++++ b/aera_remote/pc_connection.cpp
+@@ -844,7 +844,8 @@
+     return "Select an image partition and slot mode.";
+   for (const auto &partition : g_platform["partitions"]) {
+     if (partition["path"] != body["partition"]) continue;
+-    if ((partition["logical"].asBool() || !partition["slot_select"].asBool()) && body["both_slots"].asBool())
++    if (body["both_slots"].asBool() && (!g_platform["supports_ab"].asBool() ||
++        partition["logical"].asBool() || !partition["slot_select"].asBool()))
+       return "Both slots require a physical A/B partition.";
+     request->partitions.push_back(body["partition"].asString());
+     request->both_slots = body["both_slots"].asBool();
+@@ -1476,14 +1477,16 @@
+     entry["extractable"] = partition.extractable;
+     entry["extraction_error"] = partition.extraction_error;
+     entry["protected"] = protected_partitions.count(partition.name) != 0;
+-    entry["flash_available"] = partition.extractable &&
++    entry["flash_available"] = platform["supports_ab"].asBool() && partition.extractable &&
+         target != targets.end() && !target->path.empty() && (!target->raw || partition.bytes <= target->bytes);
+     result["partitions"].append(entry);
+     includes_firmware |= partition.name == "xbl_config";
+   }
+   const auto device = includes_firmware ? aeraui::payload::ReadDeviceArb() : aeraui::payload::DeviceArb{};
+-  if (device.slot_a.available) result["slot_a_arb"] = device.slot_a.index;
+-  if (device.slot_b.available) result["slot_b_arb"] = device.slot_b.index;
++  if (platform["supports_ab"].asBool()) {
++    if (device.slot_a.available) result["slot_a_arb"] = device.slot_a.index;
++    if (device.slot_b.available) result["slot_b_arb"] = device.slot_b.index;
++  }
+   using Decision = aeraui::payload::ArbDecision;
+   const auto decision = aeraui::payload::CompareArb(includes_firmware,
+       {info.arb_available, info.arb_index, info.arb_detail}, device);
+@@ -1496,7 +1499,9 @@
+     const auto slot = platform.get("slot", "").asString();
+     bool available = (slot == "A" || slot == "B") && info.manifest_hash.size() == 32 &&
+         aeraui::payload::PlanFullFlash(info, targets, required, error, protected_partitions);
+-    if (!available && error.empty()) error = "The active slot or payload manifest could not be verified.";
++    if (!available && error.empty())
++      error = platform["supports_ab"].asBool() ? "The active slot or payload manifest could not be verified."
++                                               : "Use normal installation for this package.";
+     if (available && access(aeraui::payload::OtaripperExecutable(), X_OK) != 0) {
+       available = false; error = "The bundled otaripper engine is unavailable.";
+     }
+@@ -2078,6 +2083,9 @@
+         if (!aeraui::root::Enabled()) {
+           Error(tls, 409, "Root Manager is disabled in this build."); return;
+         }
++        if (!g_platform["supports_ab"].asBool()) {
++          Error(tls, 409, "Root patching is unavailable on this device."); return;
++        }
+         const std::string action = body.get("action", "").asString();
+         const std::string provider = body.get("provider", "").asString();
+         const std::string slot = body.get("slot", "").asString();
+@@ -2172,7 +2180,7 @@
+         Error(tls, 409, "Acknowledge the firmware anti-rollback upgrade before installing."); return;
+       }
+       if (method == "fast") {
+-        if (!g_transfer.package_info.get("fast_available", false).asBool() ||
++        if (!g_platform["supports_ab"].asBool() || !g_transfer.package_info.get("fast_available", false).asBool() ||
+             g_transfer.fast_request.job != aeraui::Job::kFlashPayload) {
+           Error(tls, 409, "Experimental fast flash is unavailable for this package."); return;
+         }
+@@ -2184,6 +2192,9 @@
+       }
+       if (method == "selected" || method == "direct" || method == "extract") {
+         const bool flash = method != "extract";
++        if (flash && !g_platform["supports_ab"].asBool()) {
++          Error(tls, 409, "Selected payload flashing is unavailable on this device."); return;
++        }
+         if (!g_transfer.package_info.get("advanced_available", false).asBool() ||
+             !body["partitions"].isArray() || body["partitions"].empty() ||
+             body["partitions"].size() > g_transfer.package_info["partitions"].size()) {
+@@ -2649,7 +2660,9 @@
+   }
+   info["device"] = aeraui::RecoveryDevice(); info["version"] = aeraui::RecoveryVersion();
+   info["slot"] = aeraui::RecoverySlot(); info["locked"] = aeraui::RecoveryDataLocked();
+-  info["boot_slot"] = aeraui::RecoveryBootSlot();
++  const bool supports_ab = info["slot"] == "A" || info["slot"] == "B";
++  info["supports_ab"] = supports_ab;
++  info["boot_slot"] = supports_ab ? aeraui::RecoveryBootSlot() : "";
+   info["extraction_root"] = aeraui::RecoveryStorage() + "/AERA/Extracted";
+   info["preserve_abl"] = aeraui::RecoveryAblPreservationSupported() &&
+       aeraui::RecoveryPreference(aeraui::Preference::kPreserveAbl);
+@@ -2663,12 +2676,12 @@
+   info["uptime"] = ReadFile("/proc/uptime", 256);
+   info["battery"] = Trim(ReadFile("/sys/class/power_supply/battery/capacity", 64));
+   info["battery_status"] = Trim(ReadFile("/sys/class/power_supply/battery/status", 64));
+-  info["root_enabled"] = aeraui::root::Enabled();
+-  info["root_available"] = aeraui::root::Enabled() && access("/sbin/ksud", X_OK) == 0 && access("/sbin/magiskboot", X_OK) == 0 &&
++  info["root_enabled"] = supports_ab && aeraui::root::Enabled();
++  info["root_available"] = info["root_enabled"].asBool() && access("/sbin/ksud", X_OK) == 0 && access("/sbin/magiskboot", X_OK) == 0 &&
+       (access("/dev/block/by-name/init_boot_a", R_OK | W_OK) == 0 ||
+        access("/dev/block/by-name/init_boot_b", R_OK | W_OK) == 0);
+ #ifdef AERA_PC_HOST_TEST
+-  info["root_available"] = aeraui::root::Enabled();  // The host fixture only simulates root jobs.
++  info["root_available"] = info["root_enabled"].asBool();  // The host fixture only simulates root jobs.
+ #endif
+   info["storages"] = Json::Value(Json::arrayValue);
+   std::set<std::string> roots;
+@@ -2709,7 +2722,7 @@
+   for (const auto &volume : aeraui::RecoveryImageVolumes()) {
+     Json::Value partition; partition["name"] = volume.name; partition["path"] = volume.path;
+     partition["logical"] = volume.logical; partition["bytes"] = Json::UInt64(volume.bytes);
+-    partition["slot_select"] = volume.slot_select;
++    partition["slot_select"] = supports_ab && volume.slot_select;
+     info["partitions"].append(partition);
+     const auto name = volume.path.substr(volume.path.find_last_of('/') + 1);
+     payload_names.push_back(name == "system_root" ? "system" : name);
+--- a/aeraui/Android.bp
++++ b/aeraui/Android.bp
+@@ -134,7 +134,6 @@
+         "scenes/artillery_scene.cpp",
+         "scenes/appvault_scene.cpp",
+         "scenes/boot_scene.cpp",
+-        "scenes/browser_scene.cpp",
+         "scenes/decrypt_scene.cpp",
+         "scenes/developer_scene.cpp",
+         "scenes/android_adb_rescue_scene.cpp",
+--- a/aeraui/components/picture_decode.cpp
++++ b/aeraui/components/picture_decode.cpp
+@@ -11,6 +11,7 @@
+ #include <vector>
+ #include <jpeglib.h>
+ #include <png.h>
++#include <webp/decode.h>
+ #include "src/libs/tjpgd/tjpgd.h"
+ 
+ namespace aeraui {
+@@ -248,6 +249,48 @@
+       jd_decomp(&decoder, WriteJpeg, 0) != JDR_OK)
+     out.error = "JPEG decoding failed; the file may be damaged or unsupported.";
+ }
++void Webp(FILE *file, size_t bytes, PictureData &out, uint32_t max_width,
++          uint32_t max_height) {
++  std::vector<uint8_t> encoded(bytes);
++  WebPDecoderConfig config{};
++  if (!WebPInitDecoderConfig(&config) ||
++      fread(encoded.data(), 1, bytes, file) != bytes ||
++      WebPGetFeatures(encoded.data(), bytes, &config.input) != VP8_STATUS_OK) {
++    out.error = "Could not read this WebP image.";
++    return;
++  }
++  if (config.input.has_animation) {
++    out.error = "Animated WebP images are not supported.";
++    return;
++  }
++  const uint32_t width = config.input.width;
++  const uint32_t height = config.input.height;
++  if (!width || !height || width > 8192 || height > 8192 ||
++      uint64_t(width) * height > kMaxPixels) {
++    out.error = "Image exceeds the 16-megapixel / 8192-pixel dimension limit.";
++    return;
++  }
++  out.original_width = width;
++  out.original_height = height;
++  uint32_t divisor = 1;
++  if (max_width && max_height)
++    divisor = std::max(1u, std::max((width - 1) / max_width + 1,
++                                    (height - 1) / max_height + 1));
++  if (out.cancelled || !Allocate(out, std::max(1u, width / divisor),
++                                      std::max(1u, height / divisor))) return;
++  config.options.use_scaling = divisor > 1;
++  config.options.scaled_width = out.width;
++  config.options.scaled_height = out.height;
++  config.output.colorspace = MODE_BGRA;
++  config.output.is_external_memory = 1;
++  config.output.u.RGBA.rgba = out.pixels;
++  config.output.u.RGBA.stride = static_cast<int>(out.width * 4);
++  config.output.u.RGBA.size = size_t(out.width) * out.height * 4;
++  if (WebPDecode(encoded.data(), bytes, &config) != VP8_STATUS_OK)
++    out.error = "Could not read this WebP image.";
++  WebPFreeDecBuffer(&config.output);
++}
++
+ void DecodeFile(const std::string &path, PictureData &out,
+                 uint32_t max_width, uint32_t max_height) {
+   std::unique_ptr<FILE, decltype(&fclose)> file(fopen(path.c_str(), "rb"), fclose);
+@@ -261,15 +304,18 @@
+   else if (info.st_size <= 0 || uint64_t(info.st_size) > kMaxFileBytes)
+     out.error = "Image is empty or exceeds the 32 MiB file-size limit.";
+   else {
+-    std::array<uint8_t, 8> signature{};
++    std::array<uint8_t, 12> signature{};
+     const size_t count = fread(signature.data(), 1, signature.size(), file.get());
+     rewind(file.get());
+-    if (count == 8 && png_sig_cmp(signature.data(), 0, 8) == 0)
++    if (count >= 8 && png_sig_cmp(signature.data(), 0, 8) == 0)
+       Png(file.get(), out, max_width, max_height);
+     else if (count >= 2 && signature[0] == 0xff && signature[1] == 0xd8)
+       Jpeg(file.get(), out, max_width, max_height);
++    else if (count == signature.size() && memcmp(signature.data(), "RIFF", 4) == 0 &&
++             memcmp(signature.data() + 8, "WEBP", 4) == 0)
++      Webp(file.get(), static_cast<size_t>(info.st_size), out, max_width, max_height);
+     else
+-      out.error = "Not a supported PNG or JPEG image.";
++      out.error = "Not a supported PNG, JPEG or WebP image.";
+   }
+   if (!out.error.empty() || out.cancelled) {
+     free(out.pixels);
+@@ -284,7 +330,7 @@
+   if (dot == std::string::npos) return false;
+   auto suffix = path.substr(dot);
+   for (auto &c : suffix) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+-  return suffix == ".png" || suffix == ".jpg" || suffix == ".jpeg";
++  return suffix == ".png" || suffix == ".jpg" || suffix == ".jpeg" || suffix == ".webp";
+ }
+ 
+ void DecodePicture(const std::string &path, PictureData &out) {
+--- a/aeraui/components/picture_viewer.cpp
++++ b/aeraui/components/picture_viewer.cpp
+@@ -28,6 +28,7 @@
+   lv_obj_t *image = nullptr;
+   lv_obj_t *message = nullptr;
+   lv_obj_t *detail = nullptr;
++  lv_obj_t *hint = nullptr;
+   lv_timer_t *timer = nullptr;
+   lv_image_dsc_t descriptor{};
+   uint32_t scale = 256;
+@@ -115,10 +116,11 @@
+   lv_timer_pause(timer);
+   if (!state->data->pixels) {
+     i18n::BindLabel(state->message, state->data->error.c_str());
+-    i18n::BindLabel(state->detail, "PNG and baseline JPEG supported");
++    i18n::BindLabel(state->detail, "PNG, JPEG and WebP supported");
+     return;
+   }
+   lv_obj_add_flag(state->message, LV_OBJ_FLAG_HIDDEN);
++  lv_obj_remove_flag(state->hint, LV_OBJ_FLAG_HIDDEN);
+   auto &descriptor = state->descriptor;
+   descriptor.header.magic = LV_IMAGE_HEADER_MAGIC;
+   descriptor.header.cf = LV_COLOR_FORMAT_ARGB8888;
+@@ -256,7 +258,7 @@
+   lv_obj_set_style_text_align(state->message, LV_TEXT_ALIGN_CENTER, 0);
+   lv_obj_center(state->message);
+ 
+-  auto *hint = Label(state->viewport,
++  auto *hint = state->hint = Label(state->viewport,
+       "Pinch to zoom   •   Drag to move   •   100% snaps",
+       &lv_font_montserrat_24, kText);
+   lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -26);
+@@ -265,6 +267,7 @@
+   lv_obj_set_style_radius(hint, 24, 0);
+   lv_obj_set_style_pad_hor(hint, 24, 0);
+   lv_obj_set_style_pad_ver(hint, 14, 0);
++  lv_obj_add_flag(hint, LV_OBJ_FLAG_HIDDEN);
+ 
+   lv_obj_add_event_cb(overlay, DeleteViewer, LV_EVENT_DELETE, state);
+   state->timer = lv_timer_create(Loaded, 40, state);
+--- a/aeraui/core/engine.cpp
++++ b/aeraui/core/engine.cpp
+@@ -2916,11 +2916,6 @@
+       return;
+     }
+ 
+-    if (action == Action::kInstallPackage) {
+-      self->StartPackageInstall(GetSelectedPackagePath());
+-      return;
+-    }
+-
+     if (action == Action::kWeb) {
+       self->TrackScene(action);
+       self->on_home_ = false;
+@@ -3204,17 +3199,6 @@
+       decrypt_result_.store(result, std::memory_order_release);
+       decrypt_complete_.store(true, std::memory_order_release);
+     });
+-  }
+-
+-  void StartPackageInstall(const char *path) {
+-    if (operation_running_ || nas_running_ || path == nullptr || path[0] == '\0')
+-      return;
+-
+-    JobRequest request;
+-    request.job = Job::kInstall;
+-    request.path = path;
+-    request.title = "Install ZIP";
+-    StartJob(request);
+   }
+ 
+   bool PcBlockedByModal() const {
+@@ -4194,7 +4178,6 @@
+   bool nas_interactive_ = true;
+   PluginScene plugin_scene_{};
+   UpdateScene update_scene_{};
+-  std::string selected_package_;
+   std::thread operation_thread_;
+   std::thread decrypt_thread_;
+   std::thread wifi_thread_;
+--- a/aeraui/features/files/file_manager.cpp
++++ b/aeraui/features/files/file_manager.cpp
+@@ -19,6 +19,7 @@
+ #include <algorithm>
+ #include <array>
+ #include <cerrno>
++#include <cctype>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
+@@ -1779,6 +1780,65 @@
+   return true;
+ }
+ 
++bool VerifyChecksum(const std::string& path, ChecksumType type, Progress& progress,
++                    std::string& checksum, std::string& error) {
++  const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
++  if (fd < 0) {
++    error = Error("Cannot open checksum file", path);
++    return false;
++  }
++  constexpr size_t kManifestLimit = 4096;
++  struct stat info {};
++  std::array<char, kManifestLimit + 1> buffer {};
++  size_t bytes = 0;
++  bool okay = fstat(fd, &info) == 0 && S_ISREG(info.st_mode);
++  while (okay && bytes < buffer.size()) {
++    const ssize_t count = read(fd, buffer.data() + bytes, buffer.size() - bytes);
++    if (count == 0) break;
++    if (count < 0 && errno == EINTR) continue;
++    if (count < 0) { okay = false; break; }
++    bytes += static_cast<size_t>(count);
++  }
++  close(fd);
++  if (!okay || bytes == 0 || bytes > kManifestLimit) {
++    error = "Cannot read a single checksum entry.";
++    return false;
++  }
++
++  std::string line(buffer.data(), bytes);
++  if (line.back() == '\n') line.pop_back();
++  if (!line.empty() && line.back() == '\r') line.pop_back();
++  const size_t length = type == ChecksumType::kMD5 ? 32 : 64;
++  if (line.size() <= length + 2 || line[length] != ' ' ||
++      (line[length + 1] != ' ' && line[length + 1] != '*') ||
++      line.find_first_of("\r\n") != std::string::npos ||
++      line.find('\0') != std::string::npos) {
++    error = "Expected one checksum and a file name.";
++    return false;
++  }
++  std::string expected = line.substr(0, length);
++  if (expected.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) {
++    error = "The checksum entry is not hexadecimal.";
++    return false;
++  }
++  const std::string filename = line.substr(length + 2);
++  if (filename == "." || filename == ".." || filename.find_first_of("/\\") != std::string::npos) {
++    error = "The checksum must refer to a file in the same folder.";
++    return false;
++  }
++  std::transform(expected.begin(), expected.end(), expected.begin(),
++                 [](unsigned char c) { return std::tolower(c); });
++  const std::string input = Join(Parent(path), filename);
++  if (!Inspect(input).regular) {
++    error = "File named in checksum is unavailable: " + filename;
++    return false;
++  }
++  if (!CalculateChecksum(input, type, progress, checksum, error)) return false;
++  if (checksum == expected) return true;
++  error = "Checksums do not match";
++  return false;
++}
++
+ }  // namespace
+ 
+ void Search(const SearchRequest& request, SearchProgress& progress) {
+@@ -1866,22 +1926,24 @@
+ 
+ void Run(const Request& request, Progress& progress) {
+   progress.Reset();
+-  if (request.operation == Operation::kChecksum) {
++  if (request.operation == Operation::kChecksum || request.operation == Operation::kVerifyChecksum) {
++    std::string error;
+     if (request.sources.size() != 1) {
+-      AddError(progress, "Select exactly one file to calculate its checksum.");
++      error = "Select exactly one file to calculate its checksum.";
++      AddError(progress, error);
+     } else {
+       const std::string algorithm =
+           request.checksum_type == ChecksumType::kMD5 ? "MD5" : "SHA-256";
+       SetText(progress, "Calculating " + algorithm,
+               BaseName(request.sources.front()));
+       std::string checksum;
+-      std::string error;
+-      if (CalculateChecksum(request.sources.front(), request.checksum_type,
+-                            progress, checksum, error)) {
++      const auto check = request.operation == Operation::kVerifyChecksum ? VerifyChecksum : CalculateChecksum;
++      if (check(request.sources.front(), request.checksum_type, progress, checksum, error)) {
+         std::lock_guard<std::mutex> lock(progress.text_mutex);
+         progress.checksum = std::move(checksum);
+       } else if (!progress.cancel.load()) {
+-        AddError(progress, error.empty() ? "Checksum calculation failed." : error);
++        if (error.empty()) error = "Checksum calculation failed.";
++        AddError(progress, error);
+       }
+     }
+     progress.cancelled.store(progress.cancel.load());
+@@ -1890,7 +1952,7 @@
+       progress.percent.store(100);
+     SetText(progress, progress.cancel.load()        ? "Cancelled"
+                       : progress.errors.load() == 0 ? "Checksum ready"
+-                                                    : "Checksum failed");
++                                                    : "Checksum failed", error);
+     progress.done.store(true);
+     return;
+   }
+--- a/aeraui/features/files/file_manager.hpp
++++ b/aeraui/features/files/file_manager.hpp
+@@ -18,6 +18,7 @@
+   kDelete,
+   kMeasure,
+   kChecksum,
++  kVerifyChecksum,
+   kExtract,
+   kCompress,
+   kArchiveAdd,
+--- /dev/null
++++ b/aeraui/features/update/catalog_http_status.hpp
+@@ -0,0 +1,27 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++#pragma once
++#include <string_view>
++
++namespace aeraui::update {
++// BusyBox wget -S indents response status lines by two spaces. A redirect
++// can contribute several responses. Only the last status describes the result.
++inline int LastWgetHttpStatus(std::string_view trace) {
++  int status = 0;
++  while (!trace.empty()) {
++    const auto end = trace.find('\n');
++    const auto line = trace.substr(0, end);
++    if (line.substr(0, 7) == "  HTTP/") {
++      const auto space = line.find(' ', 7);
++      if (space != line.npos && line.size() >= space + 4) {
++        const auto code = line.substr(space + 1, 3);
++        if (code.find_first_not_of("0123456789") == code.npos &&
++            (line.size() == space + 4 || line[space + 4] == ' ' || line[space + 4] == '\r'))
++          status = (code[0] - '0') * 100 + (code[1] - '0') * 10 + code[2] - '0';
++      }
++    }
++    if (end == trace.npos) break;
++    trace.remove_prefix(end + 1);
++  }
++  return status;
++}
++}  // namespace aeraui::update
+--- a/aeraui/features/update/update_manager.cpp
++++ b/aeraui/features/update/update_manager.cpp
+@@ -3,6 +3,7 @@
+  * SPDX-License-Identifier: Apache-2.0
+  */
+ #include "update_manager.hpp"
++#include "catalog_http_status.hpp"
+ #include "../../../aera_shared_storage.hpp"
+ 
+ #include <algorithm>
+@@ -12,6 +13,8 @@
+ #include <cctype>
+ #include <csignal>
+ #include <cstdlib>
++#include <cstdio>
++#include <memory>
+ #include <fcntl.h>
+ #include <json/json.h>
+ #include <mutex>
+@@ -135,7 +138,9 @@
+ 
+ bool DownloadFile(const std::string &url, const std::string &path,
+                   uint64_t maximum, uint64_t expected_size,
+-                  unsigned progress_start, unsigned progress_end) {
++                  unsigned progress_start, unsigned progress_end,
++                  bool *missing_catalog = nullptr) {
++  if (missing_catalog) *missing_catalog = false;
+   if (!SafeHttps(url) || maximum == 0) return false;
+   const char *busybox = access("/sbin/busybox", X_OK) == 0
+                             ? "/sbin/busybox" : "/system/bin/busybox";
+@@ -143,6 +148,18 @@
+ 
+   for (unsigned attempt = 0; attempt < 2 && !gCancel.load(); ++attempt) {
+     unlink(path.c_str());
++    std::unique_ptr<FILE, decltype(&fclose)> headers(nullptr, fclose);
++    if (missing_catalog) {
++      char path[] = "/tmp/aera-catalog-headers-XXXXXX";
++      const int fd = mkstemp(path);
++      if (fd < 0) return false;
++      unlink(path);
++      headers.reset(fdopen(fd, "w+"));
++      if (!headers) {
++        close(fd);
++        return false;
++      }
++    }
+     int completion[2];
+     if (pipe(completion) != 0) return false;
+     const pid_t child = fork();
+@@ -156,14 +173,15 @@
+       const int null_fd = open("/dev/null", O_RDWR);
+       if (null_fd < 0 || dup2(null_fd, STDIN_FILENO) < 0 ||
+           dup2(null_fd, STDOUT_FILENO) < 0 ||
+-          dup2(null_fd, STDERR_FILENO) < 0)
++          dup2(headers ? fileno(headers.get()) : null_fd, STDERR_FILENO) < 0)
+         _exit(126);
+       if (null_fd > STDERR_FILENO) close(null_fd);
+       rlimit limit{maximum, maximum};
+       if (setrlimit(RLIMIT_FSIZE, &limit) != 0) _exit(126);
+       umask(077);
+-      const char *argv[] = {busybox, "wget", "-q", "-T", "20", "-t", "2",
+-                            "-O", path.c_str(), url.c_str(), nullptr};
++      const char *argv[] = {busybox, "wget", "-q", "-T", "20",
++                            "-O", path.c_str(), url.c_str(), headers ? "-S" : nullptr,
++                            nullptr};
+       execv(busybox, const_cast<char *const *>(argv));
+       _exit(127);
+     }
+@@ -213,9 +231,20 @@
+         (waited == child && WIFEXITED(status) && WEXITSTATUS(status) == 0) ||
+         (waited < 0 && errno == ECHILD);
+     struct stat info {};
++    const bool regular_file = lstat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode);
++    if (headers && !timed_out && !gCancel.load()) {
++      rewind(headers.get());
++      std::array<char, 16384> trace{};
++      const size_t bytes = fread(trace.data(), 1, trace.size(), headers.get());
++      const int http = bytes < trace.size() ? LastWgetHttpStatus({trace.data(), bytes}) : 0;
++      if (http == 404 || (exited && (http == 204 || (http == 200 && regular_file && info.st_size == 0)))) {
++        unlink(path.c_str());
++        *missing_catalog = true;
++        return false;
++      }
++    }
+     const bool valid = !timed_out && exited &&
+-        lstat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode) &&
+-        info.st_size > 0 && static_cast<uint64_t>(info.st_size) <= maximum &&
++        regular_file && info.st_size > 0 && static_cast<uint64_t>(info.st_size) <= maximum &&
+         (expected_size == 0 ||
+          static_cast<uint64_t>(info.st_size) == expected_size);
+     if (valid) {
+@@ -428,15 +457,17 @@
+ 
+   unlink(kCatalogPath);
+   const char *catalog_url = CatalogUrl();
+-  if (!DownloadFile(catalog_url, kCatalogPath, kMaxCatalog, 0, 2, 25)) {
++  bool missing_catalog = false;
++  if (!DownloadFile(catalog_url, kCatalogPath, kMaxCatalog, 0, 2, 25, &missing_catalog) &&
++      !missing_catalog) {
+     SetPhase(Phase::kError, "Could not reach the update service", false);
+     return false;
+   }
+   gProgress.store(40);
+ 
+   Json::Value root;
+-  if (!ReadCatalog(&root) || root.get("schema", 0).asInt() != 1 ||
+-      !root["devices"].isObject()) {
++  if (!missing_catalog && (!ReadCatalog(&root) || root.get("schema", 0).asInt() != 1 ||
++      !root["devices"].isObject())) {
+     unlink(kCatalogPath);
+     SetPhase(Phase::kError, "The update catalog is invalid", false);
+     return false;
+--- a/aeraui/platform/aera_backend.cpp
++++ b/aeraui/platform/aera_backend.cpp
+@@ -1278,7 +1278,7 @@
+   if (!method) return RecoveryRunJobImpl(request);
+   std::string details = request.title;
+   if (!request.name.empty()) details += " / file name: " + request.name;
+-  if (request.job == Job::kFlashImage) details += request.both_slots ? " / both slots" : " / current slot";
++  if (request.job == Job::kFlashImage && !RecoverySlot().empty()) details += request.both_slots ? " / both slots" : " / current slot";
+   if (request.job == Job::kFlashPayload)
+     details += std::string(" / direct=") + (request.payload_direct ? "1" : "0") +
+         " / full=" + (request.payload_full ? "1" : "0") +
+@@ -1306,7 +1306,8 @@
+   if (flash) {
+     error = RecoveryImageZipCompatibility(request.path);
+     if (!error.empty()) return fail(error);
+-    if (request.payload_slot != RecoverySlot() || !arb_allowed()) return fail("Slot or ARB state changed");
++    if (request.payload_slot.empty() || request.payload_slot != RecoverySlot() || !arb_allowed())
++      return fail("Slot or ARB state changed");
+   }
+   const auto protected_names = payload::ProtectedPartitions();
+   auto targets = RecoveryPayloadTargets(request.partitions);
+@@ -1370,7 +1371,7 @@
+         !payload::VerifyImageBytes(sources[i], sizes[i], hashes[i], error))
+       return fail("Staged image changed; no partitions written. Images kept in " + directory);
+   }
+-  if (request.payload_slot != RecoverySlot() || !arb_allowed() || !RecoveryImageZipCompatibility(request.path).empty())
++  if (request.payload_slot.empty() || request.payload_slot != RecoverySlot() || !arb_allowed() || !RecoveryImageZipCompatibility(request.path).empty())
+     return fail("Device/package checks changed; no partitions written. Images kept in " + directory);
+   bool started = false;
+   auto run = [&] {
+@@ -1543,7 +1544,7 @@
+           {info.arb_available, info.arb_index, info.arb_detail}, payload::ReadDeviceArb()),
+           request.payload_arb_acknowledged);
+     };
+-    if (flash && (request.payload_slot != RecoverySlot() || !arb_allowed()))
++    if (flash && (request.payload_slot.empty() || request.payload_slot != RecoverySlot() || !arb_allowed()))
+       return fail("Slot or anti-rollback state changed; review the package again");
+     std::vector<std::string> batch_targets;
+     for (const auto &target : targets) batch_targets.push_back(target.path);
+@@ -1716,7 +1717,7 @@
+     }
+     // Every selected image is on disk and hash-verified before the first write.
+     // No slot switch and no normal OTA postinstall/activation are performed.
+-    if (request.payload_slot != RecoverySlot() || !arb_allowed())
++    if (request.payload_slot.empty() || request.payload_slot != RecoverySlot() || !arb_allowed())
+       return fail("Slot or anti-rollback state changed; verified images kept in " + directory);
+     // Resolve again after extraction and claim ALL additional block devices
+     // before any write. O_EXCL rejects mounted partitions / mapped holders.
+@@ -1813,6 +1814,7 @@
+     return result;
+   }
+   if (request.job == Job::kRootOperation) {
++    if (RecoverySlot().empty()) return 1;
+     if (!root::Enabled()) return 1;
+     root::Request operation;
+     if (request.root_slot != "a" && request.root_slot != "b") return 1;
+@@ -1959,7 +1961,7 @@
+     std::string filename = request.path.substr(slash + 1);
+     const auto volume = std::find_if(targets.begin(), targets.end(),
+         [&](const Volume &item) { return item.path == target; });
+-    if (request.both_slots && (volume->logical || !volume->slot_select)) return 1;
++    if (request.both_slots && (RecoverySlot().empty() || volume->logical || !volume->slot_select)) return 1;
+     if (target.rfind("/block/", 0) == 0) {
+       const auto name = target.substr(7);
+       std::vector<std::string> names{name};
+--- a/aeraui/scenes/gallery_scene.cpp
++++ b/aeraui/scenes/gallery_scene.cpp
+@@ -285,7 +285,7 @@
+ 
+   if (pictures.empty()) {
+     auto *empty = Label(state->grid,
+-        "No PNG or JPEG images were found in DCIM, Pictures, Download, or AERA screenshots.",
++        "No PNG, JPEG or WebP images were found in DCIM, Pictures, Download, or AERA screenshots.",
+         &lv_font_montserrat_32, kMutedStrong);
+     lv_obj_set_width(empty, 1050);
+     lv_obj_set_style_text_align(empty, LV_TEXT_ALIGN_CENTER, 0);
+--- a/aeraui/scenes/home_scene.cpp
++++ b/aeraui/scenes/home_scene.cpp
+@@ -1956,6 +1956,19 @@
+       });
+ }
+ 
++void VerifyChecksumFile(Files* state, const std::string& path, file_manager::ChecksumType type) {
++  file_manager::Request request;
++  request.operation = file_manager::Operation::kVerifyChecksum;
++  request.checksum_type = type;
++  request.sources = {path};
++  StartWork(state, "Verifying checksum", request, false, false,
++            [state, type](const file_manager::Snapshot& snapshot) {
++    if (!snapshot.success) return;
++    Sheet(state->screen, "Checksums match",
++          std::string(ChecksumName(type)) + "\n" + snapshot.checksum);
++  });
++}
++
+ void OpenChecksumMenu(Files* state, const std::string& path) {
+   const auto metadata = file_manager::Inspect(path);
+   if (!metadata.exists || !metadata.regular) {
+@@ -1963,8 +1976,24 @@
+           "Select one regular file to calculate a checksum.");
+     return;
+   }
++  const auto name = file_manager::BaseName(path);
++  const auto extension = Lower(name.substr(name.find_last_of('.') == std::string::npos ?
++                                                 name.size() : name.find_last_of('.')));
++  if (extension == ".md5" || extension == ".sha256") {
++    const auto type = extension == ".md5" ? file_manager::ChecksumType::kMD5 :
++                                            file_manager::ChecksumType::kSHA256;
++    ActionSheet(state, "Verify checksum", name,
++                {{"Verify", LV_SYMBOL_OK, [state, path, type] { VerifyChecksumFile(state, path, type); }},
++                 {"SHA-256", LV_SYMBOL_SETTINGS, [state, path] {
++                    RunChecksumTask(state, path, file_manager::ChecksumType::kSHA256);
++                  }},
++                 {"MD5", LV_SYMBOL_SETTINGS, [state, path] {
++                    RunChecksumTask(state, path, file_manager::ChecksumType::kMD5);
++                  }}});
++    return;
++  }
+   ActionSheet(
+-      state, "Calculate checksum", file_manager::BaseName(path),
++      state, "Calculate checksum", name,
+       {{"SHA-256", LV_SYMBOL_SETTINGS,
+         [state, path] {
+           RunChecksumTask(state, path, file_manager::ChecksumType::kSHA256);
+--- a/aeraui/scenes/package_review.cpp
++++ b/aeraui/scenes/package_review.cpp
+@@ -130,8 +130,10 @@
+     const auto &info = gate->progress->info;
+     const auto &device = gate->progress->device;
+     Row(area, "Package ARB", info.arb_available ? std::to_string(info.arb_index) : "Unknown");
+-    Row(area, "Slot A ARB", device.slot_a.available ? std::to_string(device.slot_a.index) : "Unknown");
+-    Row(area, "Slot B ARB", device.slot_b.available ? std::to_string(device.slot_b.index) : "Unknown");
++    if (!RecoverySlot().empty()) {
++      Row(area, "Slot A ARB", device.slot_a.available ? std::to_string(device.slot_a.index) : "Unknown");
++      Row(area, "Slot B ARB", device.slot_b.available ? std::to_string(device.slot_b.index) : "Unknown");
++    }
+     auto *text = Label(area, message, &lv_font_montserrat_32, kText);
+     lv_obj_set_width(text, LV_PCT(100));
+   }, [gate, upgrade](lv_obj_t *, lv_obj_t *close) {
+@@ -179,8 +181,8 @@
+   if (!gate.warned && (decision == D::Upgrade || decision == D::Downgrade)) {
+     gate.warned = true;
+     ShowArbWarning(shared, decision == D::Downgrade ?
+-        "Installation blocked: this package has a lower ARB index than firmware in at least one slot. Flashing it can brick this device. Abort this installation." :
+-        "Warning: this update raises the firmware ARB index compared with at least one slot. It may permanently prevent returning to older firmware. Confirm below before swiping to install.");
++        "Installation blocked: this package has a lower ARB index than the installed firmware. Flashing it can brick this device. Abort this installation." :
++        "Warning: this update raises the anti-rollback index of the installed firmware. It may permanently prevent returning to older firmware. Confirm below before swiping to install.");
+   }
+ }
+ void Section(lv_obj_t *parent, const char *text) {
+@@ -279,8 +281,9 @@
+ void SelectPayload(lv_obj_t *parent, const payload::Info &info, const std::string &path,
+                    const std::shared_ptr<InstallGate> &gate, bool flash,
+                    ActionCallback callback, void *context, bool direct = false) {
++  const std::string slot = RecoverySlot();
++  if (flash && slot.empty()) return;
+   auto *page = AdvancedPage(parent, info.is_image_zip && flash ? "Flash selected ZIP images" : direct ? "Direct flash selected partitions" : flash ? "Flash selected partitions" : "Extract selected images");
+-  const std::string slot = RecoverySlot();
+   const auto protected_partitions = flash ? payload::ProtectedPartitions() : std::set<std::string>{};
+   Explanation(page, flash ? i18n::Format("Choose images to write to slot %s. The active slot will not change.", slot.c_str())
+       : "Save verified .img files under AERA/Extracted on the selected storage. No partitions are written.");
+@@ -528,7 +531,7 @@
+   Row(package, "Images", std::to_string(info.partitions.size()));
+   Row(package, "Expanded size", Size(info.expanded_bytes));
+   for (int mode : {0, 1, 2}) {
+-    if (info.is_image_zip && mode != 2) continue;
++    if (mode != 2 && (info.is_image_zip || RecoverySlot().empty())) continue;
+     const bool flash = mode != 2, direct = mode == 1;
+     auto *button = Button(page, direct ? "Direct flash selected partitions" : flash ? "Flash selected partitions" : "Extract selected images",
+         [page, info, path, gate, flash, direct, callback, context] {
+@@ -666,7 +669,7 @@
+     lv_obj_set_style_border_width(details, 1, 0);
+     lv_obj_set_style_border_color(details, kMainLine, 0);
+     gate->details = details;
+-    if (!info.incremental) {
++    if (!info.incremental && !RecoverySlot().empty()) {
+       auto *fast = Button(area, info.is_image_zip ? "Select images to flash" : "Fast flash (experimental)",
+           [info, path, gate, callback, context] {
+         if (info.is_image_zip) SelectPayload(gate->overlay, info, path, gate, true, callback, context, true);
+--- a/aeraui/scenes/scene.hpp
++++ b/aeraui/scenes/scene.hpp
+@@ -145,7 +145,6 @@
+                     void *context);
+ void SetUserDecryptRequest(const UserDecryptRequest &request);
+ UserDecryptRequest GetUserDecryptRequest();
+-void BuildBrowserScene(lv_obj_t *screen, ActionCallback callback, void *context);
+ // Optional FDs are owned channels supplied only by a trusted isolated launcher.
+ // Engine currently uses the defaults: it cannot launch a browser.
+ void BuildWebScene(lv_obj_t *screen, ActionCallback callback, void *context,
+@@ -190,8 +189,6 @@
+ void PollFastbootTelemetry();
+ void BuildFastbootFormatScene(lv_obj_t *screen, ActionCallback callback,
+                               void *context);
+-const char *GetSelectedPackagePath();
+-void SetSelectedPackagePath(const char *path);
+ OperationScene BuildOperationScene(lv_obj_t *screen, const char *path,
+                                    ActionCallback callback, void *context);
+ void CompleteOperationScene(OperationScene &scene, bool success,
+--- a/aeraui/tests/CMakeLists.txt
++++ b/aeraui/tests/CMakeLists.txt
+@@ -13,6 +13,11 @@
+ find_package(Freetype REQUIRED)
+ find_package(PNG REQUIRED)
+ find_package(JPEG REQUIRED)
++find_library(WEBP_LIBRARY NAMES webp libwebp.so.7)
++if(NOT WEBP_LIBRARY)
++  message(FATAL_ERROR "libwebp is required for picture decoder tests")
++endif()
++set(WEBP_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/libwebp/src")
+ find_package(ZLIB REQUIRED)
+ find_package(Threads REQUIRED)
+ target_link_libraries(lvgl PUBLIC Freetype::Freetype PNG::PNG)
+@@ -58,8 +63,20 @@
+   AERA_FONT_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../localization/fonts/assets"
+   AERA_COMMON_FONT_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../localization/fonts/assets")
+ target_compile_options(ui_check PRIVATE -UNDEBUG)
+-target_link_libraries(ui_check PRIVATE lvgl PNG::PNG JPEG::JPEG Threads::Threads ZLIB::ZLIB)
++target_include_directories(ui_check PRIVATE "${WEBP_INCLUDE_DIR}")
++target_link_libraries(ui_check PRIVATE lvgl PNG::PNG JPEG::JPEG "${WEBP_LIBRARY}" Threads::Threads ZLIB::ZLIB)
+ enable_testing()
++add_executable(picture_decode_test picture_decode_test.cpp ../components/picture_decode.cpp)
++target_include_directories(picture_decode_test PRIVATE ../components "${LVGL_DIR}" "${WEBP_INCLUDE_DIR}")
++target_compile_options(picture_decode_test PRIVATE -UNDEBUG)
++target_link_libraries(picture_decode_test PRIVATE lvgl PNG::PNG JPEG::JPEG "${WEBP_LIBRARY}")
++add_test(NAME file_picture_png_jpeg_webp COMMAND picture_decode_test)
++add_executable(catalog_http_status_test catalog_http_status_test.cpp)
++target_compile_options(catalog_http_status_test PRIVATE -UNDEBUG)
++add_test(NAME recovery_catalog_http_status COMMAND catalog_http_status_test)
++add_executable(backup_archive_set_test backup_archive_set_test.cpp)
++target_compile_options(backup_archive_set_test PRIVATE -UNDEBUG)
++add_test(NAME restore_all_backup_archives_checked COMMAND backup_archive_set_test)
+ add_test(NAME terminal_responsive_layout COMMAND ui_check --terminal-layout)
+ add_test(NAME wide_screen_pages_and_reboot COMMAND ui_check --wide-layout)
+ add_test(NAME pattern_drag_preview COMMAND ui_check --pattern-preview)
+@@ -330,6 +347,10 @@
+ add_test(NAME boot_slot_capability
+   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/boot_slot_capability_test.py")
+ add_test(NAME non_ab_slot_ui COMMAND ui_check --non-ab-slots)
++add_test(NAME browser_and_zip_routes
++  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/browser_zip_routes_test.py")
++add_test(NAME native_root_non_ab_actions
++  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/root_non_ab_actions_test.py")
+ add_test(NAME boot_slot_context_ui COMMAND ui_check --slot-context)
+ 
+ add_test(NAME framebuffer_surface_ownership
+@@ -352,7 +373,17 @@
+ add_test(NAME pc_connection_approval_transfer_and_install
+   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/pc_connection_test.py"
+   "$<TARGET_FILE:pc_connection_host>" "${CMAKE_CURRENT_BINARY_DIR}")
+-set_tests_properties(pc_connection_approval_transfer_and_install PROPERTIES RUN_SERIAL TRUE TIMEOUT 45)
++add_test(NAME pc_connection_non_ab_capability
++  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/pc_connection_test.py"
++  "$<TARGET_FILE:pc_connection_host>" "${CMAKE_CURRENT_BINARY_DIR}" --non-ab)
++set_tests_properties(pc_connection_approval_transfer_and_install pc_connection_non_ab_capability
++  PROPERTIES RUN_SERIAL TRUE TIMEOUT 45)
++find_program(AERA_CHROMIUM_BIN NAMES chromium chromium-browser chrome-headless-shell google-chrome)
++if(AERA_CHROMIUM_BIN)
++  add_test(NAME pc_non_ab_browser
++    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/pc_non_ab_browser_test.py"
++    "${AERA_CHROMIUM_BIN}")
++endif()
+ 
+ add_executable(nas_ui_test nas_ui_test.cpp ../scenes/nas_scene.cpp
+   ../localization/fonts/aera_fallback.cpp ../localization/i18n.cpp
+--- /dev/null
++++ b/aeraui/tests/backup_archive_set_test.cpp
+@@ -0,0 +1,29 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++#include "../../backup_archive_set.hpp"
++#include <cassert>
++#include <cstdlib>
++#include <filesystem>
++#include <fstream>
++
++int main() {
++  char folder[] = "/tmp/sleepyhead-archive-set-XXXXXX";
++  assert(mkdtemp(folder));
++  const std::string base = std::string(folder) + "/data.ext4.win";
++  const auto list = [&] { return sleepyhead::BackupArchives(base); };
++  const auto add = [&](const char *suffix) { std::ofstream(base + suffix) << "chunk"; };
++  assert(list().empty());
++  add("");
++  assert(list() == std::vector<std::string>{base});
++  std::filesystem::remove(base);
++  add("000"); add("001"); add("100"); add("101"); add("102");
++  assert((list() == std::vector<std::string>{
++      base + "000", base + "001", base + "100", base + "101", base + "102"}));
++  std::filesystem::remove(base + "101");
++  assert(list().empty());
++  std::filesystem::remove(base + "102");
++  add("101.sha256");
++  assert(list().empty());
++  add("101");
++  assert(list().size() == 4);
++  std::filesystem::remove_all(folder);
++}
+--- /dev/null
++++ b/aeraui/tests/browser_zip_routes_test.py
+@@ -0,0 +1,17 @@
++#!/usr/bin/env python3
++"""Verify the live WebKit route and the separate ZIP review entry point."""
++from pathlib import Path
++
++ui = Path(__file__).resolve().parents[1]
++engine = (ui / "core/engine.cpp").read_text()
++browser = (ui / "features/browser/web_scene.cpp").read_text()
++files = (ui / "scenes/home_scene.cpp").read_text()
++review = (ui / "scenes/package_review.cpp").read_text()
++build = (ui / "Android.bp").read_text()
++web = engine.split("if (action == Action::kWeb) {", 1)[1].split("return;", 1)[0]
++install = engine.split("if (action == Action::kBrowsePackages) {", 1)[1].split("return;", 1)[0]
++assert "BuildWebScene(" in web and "BuildFilesScene(" in install
++assert "s->session.Downloads()" in browser and "kInstallPackage" not in browser
++assert "scenes/browser_scene.cpp" not in build and "GetSelectedPackagePath" not in engine
++assert "ReviewPackage(state->screen, entry.path" in files and "Job::kInstall" in review
++print("WebKit retains the download queue. Files retains ZIP review and install.")
+--- /dev/null
++++ b/aeraui/tests/catalog_http_status_test.cpp
+@@ -0,0 +1,12 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++#include "../features/update/catalog_http_status.hpp"
++#include <cassert>
++using aeraui::update::LastWgetHttpStatus;
++
++int main() {
++  assert(LastWgetHttpStatus("  HTTP/1.1 404 Not Found\nwget: server returned error\n") == 404);
++  assert(LastWgetHttpStatus("  HTTP/1.1 302 Found\r\n  HTTP/1.1 404 Not Found\n") == 404);
++  assert(LastWgetHttpStatus("  HTTP/1.1 200 OK\n  x-detail: HTTP/1.1 404 Not Found\n") == 200);
++  assert(LastWgetHttpStatus("  HTTP/1.1 503 Service Unavailable\n") == 503);
++  assert(LastWgetHttpStatus("wget: TLS certificate could not be validated\n") == 0);
++}
+--- a/aeraui/tests/file_manager_test.cpp
++++ b/aeraui/tests/file_manager_test.cpp
+@@ -47,9 +47,43 @@
+   return progress.Get();
+ }
+ 
++static void ChecksumContract(const fs::path &root) {
++  const auto payload = root / "checksum payload";
++  const auto sidecar = root / "payload.sum";
++  Write(payload, "abc");
++  for (const auto &fixture : {
++           std::make_pair(ChecksumType::kMD5, "900150983cd24fb0d6963f7d28e17f72"),
++           std::make_pair(ChecksumType::kSHA256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")}) {
++    Request request;
++    request.checksum_type = fixture.first;
++    request.operation = Operation::kChecksum;
++    request.sources = {payload.string()};
++    Progress progress;
++    Run(request, progress);
++    assert(progress.Get().success && progress.Get().checksum == fixture.second);
++    request.operation = Operation::kVerifyChecksum;
++    request.sources = {sidecar.string()};
++    const std::string hash(fixture.second);
++    Write(sidecar, hash + " *" + payload.filename().string() + "\n");
++    Run(request, progress);
++    assert(progress.Get().success);
++    Write(payload, "abC");
++    Run(request, progress);
++    assert(!progress.Get().success && progress.Get().detail == "Checksums do not match");
++    Write(payload, "abc");
++    Write(sidecar, hash + "  missing\n");
++    Run(request, progress);
++    assert(!progress.Get().success && progress.Get().detail.find("unavailable") != std::string::npos);
++    Write(sidecar, hash + "  ../other\n");
++    Run(request, progress);
++    assert(!progress.Get().success);
++  }
++}
++
+ int main() {
+   char pattern[] = "/tmp/aera-file-manager-test-XXXXXX";
+   const fs::path root = mkdtemp(pattern);
++  ChecksumContract(root);
+   assert(IsArchiveFile("backup.ZIP"));
+   assert(IsArchiveFile("images.tar.xz"));
+   assert(IsArchiveFile("firmware.rar"));
+--- a/aeraui/tests/pc_connection_host.cpp
++++ b/aeraui/tests/pc_connection_host.cpp
+@@ -103,7 +103,7 @@
+ }
+ std::string RecoveryDevice() { return "test-device"; }
+ std::string RecoveryVersion() { return "PC connection test"; }
+-std::string RecoverySlot() { return "A"; }
++std::string RecoverySlot() { return getenv("AERA_TEST_NON_AB") ? "" : "A"; }
+ std::string RecoveryBootSlot() { return "a"; }
+ bool RecoveryDataLocked() { return locked; }
+ bool RecoveryPreservationSupported() { return true; }
+--- a/aeraui/tests/pc_connection_test.py
++++ b/aeraui/tests/pc_connection_test.py
+@@ -104,6 +104,17 @@
+         self.assertEqual((status, approved["state"]), (200, "allowed"))
+         type(self).token = approved["token"]
+         self.assertTrue(self.request("/api/status")[1]["remembered"])
++
++    def test_non_ab_device(self):
++        status, device = self.request("/api/status")
++        self.assertEqual(status, 200)
++        self.assertFalse(device["supports_ab"])
++        self.assertFalse(device["root_available"])
++        self.assertEqual(device["slot"], "")
++        self.assertEqual(device["boot_slot"], "")
++        self.assertTrue(device["partitions"])
++        self.assertFalse(any(target["slot_select"] for target in device["partitions"]))
++        print("Paired non-A/B fixture: no active or boot slot, slot targets, or root backend.")
+ 
+     def test_01z_manual_plugin_packages(self):
+         for official in (False, True):
+@@ -984,4 +995,10 @@
+ 
+ 
+ if __name__ == "__main__":
+-    unittest.main(argv=[sys.argv[0]], verbosity=2)
++    cases = ["PcConnectionTest.test_01_approval_is_required", "PcConnectionTest.test_non_ab_device"]
++    if "--non-ab" in sys.argv:
++        os.environ["AERA_TEST_NON_AB"] = "1"
++    else:
++        delattr(PcConnectionTest, "test_non_ab_device")
++        cases = []
++    unittest.main(argv=[sys.argv[0], *cases], verbosity=2)
+--- /dev/null
++++ b/aeraui/tests/pc_non_ab_browser_test.py
+@@ -0,0 +1,105 @@
++#!/usr/bin/env python3
++"""Open the real paired portal UI with an A/B and a non-A/B device fixture."""
++from functools import partial
++from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
++from pathlib import Path
++import shutil
++import subprocess
++import sys
++import tempfile
++import threading
++
++CHECK = r"""
++<script>
++const checked = document.createElement('output');
++checked.id = 'pc-non-ab-result';
++try {
++  const assert = (value, message) => { if (!value) throw new Error(message); };
++  const shown = element => !!element.getClientRects().length && getComputedStyle(element).display !== 'none';
++  const info = {device:'r8s test fixture', supports_ab:false, slot:'', boot_slot:'',
++    root_enabled:false, root_available:false, partitions:[{path:'/boot',name:'Boot',logical:false,slot_select:false}]};
++  state.connected = true;
++  document.body.classList.add('connected');
++  $('workspace').hidden = false;
++  updateInfo(info);
++  selectFile(new File(['image fixture'], 'boot.img'));
++  $('partition').value = '/boot';
++  controls();
++  assert(!shown($('activeSlotField')), 'Device summary shows a slot');
++  assert(!shown(document.querySelector('[data-tab="root"]')), 'Root tab visible');
++  assert(!shown($('imageSlotsField')) && $('slots').disabled, 'Upload offers slots');
++  assert(!$('deviceDetails').innerText.includes('Selected slot'), 'Device details show slots');
++  showTab('root');
++  assert(workspace.tab === 'install' && !shown($('rootSlotsField')), 'Root route opens');
++  state.job = {phase:'ready', name:'boot.img', bytes:10, partition:'/boot'};
++  showConfirmation();
++  assert(!$('review').innerText.includes('slot'), 'Image review names a slot');
++  $('confirm').close();
++  $('localImagePartition').add(new Option('Boot', '/boot'));
++  $('localImagePartition').value = '/boot';
++  updateLocalImageTarget();
++  $('localImageConfirm').showModal();
++  assert(!shown($('localImageSlotsField')) && $('localImageSlots').disabled, 'Local image offers slots');
++  $('localImageConfirm').close();
++
++  state.job = {phase:'ready', name:'update.zip', bytes:20,
++    package_info:{is_payload:true, valid:true, advanced_available:true, fast_available:true,
++      direct_available:true, partitions:[], slot_a_arb:1, slot_b_arb:2}};
++  showConfirmation();
++  const methods = Array.from($('installMethod').options).filter(option => !option.hidden).map(option => option.value);
++  assert(methods.join(',') === 'normal,extract', 'Slot methods still exposed');
++  assert(!$('confirmPackage').textContent.includes('Slot A ARB'), 'Shows slot ARB');
++  $('confirm').close();
++
++  updateInfo({...info, supports_ab:true, slot:'A', boot_slot:'a', root_enabled:true, root_available:true,
++    partitions:[{path:'/boot',name:'Boot',logical:false,slot_select:true}]});
++  assert(shown($('activeSlotField')) && shown(document.querySelector('[data-tab="root"]')),
++    'A/B device lost its controls');
++  showConfirmation();
++  assert(!$('installMethod').querySelector('[value=fast]').disabled, 'A/B fast option disabled');
++  assert($('confirmPackage').textContent.includes('Slot A ARB'), 'A/B lost ARB rows');
++  $('confirm').close();
++  checked.textContent = 'PASS';
++} catch (error) {
++  checked.textContent = 'FAIL ' + error.message;
++}
++document.body.append(checked);
++</script>
++"""
++
++
++class Handler(SimpleHTTPRequestHandler):
++    def do_GET(self):
++        if self.path == "/api/hello":
++            body = b'{"device":"Portal fixture","version":"browser test"}'
++            self.send_response(200)
++            self.send_header("Content-Type", "application/json")
++            self.end_headers()
++            self.wfile.write(body)
++            return
++        super().do_GET()
++
++    def log_message(self, *_):
++        pass
++
++
++with tempfile.TemporaryDirectory() as folder:
++    source = Path(__file__).resolve().parents[2] / "aera_remote/client/pc"
++    web = Path(folder) / "portal"
++    shutil.copytree(source, web)
++    index = web / "index.html"
++    index.write_text(index.read_text().replace("</body>", CHECK + "</body>"), encoding="utf-8")
++    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=web))
++    worker = threading.Thread(target=server.serve_forever, daemon=True)
++    worker.start()
++    try:
++        args = [sys.argv[1], "--headless", "--no-sandbox", "--disable-gpu", "--dump-dom",
++                "--user-data-dir=" + str(Path(folder) / "profile"),
++                f"http://127.0.0.1:{server.server_port}/"]
++        result = subprocess.run(args, check=True, capture_output=True, text=True, timeout=30).stdout
++        proof = result.rsplit('<output id="pc-non-ab-result">', 1)
++        assert len(proof) == 2 and proof[1].startswith("PASS</output>"), proof[-1][-500:]
++        print("Real Chromium DOM: non-A/B portal hides slot, Root and fast flash. A/B retains them.")
++    finally:
++        server.shutdown()
++        server.server_close()
+--- a/aeraui/tests/picture_decode_test.cpp
++++ b/aeraui/tests/picture_decode_test.cpp
+@@ -4,6 +4,7 @@
+ #include <cassert>
+ #include <cstdio>
+ #include <cstring>
++#include <filesystem>
+ #include <string>
+ #include <vector>
+ #include <png.h>
+@@ -44,7 +45,27 @@
+   char folder[] = "/tmp/aera-picture-test-XXXXXX";
+   assert(mkdtemp(folder));
+   const std::string root(folder);
+-  assert(IsPicture("image.PNG") && IsPicture("image.JpEg") && !IsPicture("image.zip"));
++  assert(IsPicture("image.PNG") && IsPicture("image.JpEg") &&
++         IsPicture("image.WebP") && !IsPicture("image.zip"));
++  const unsigned char webp[] = {
++    82,73,70,70,30,0,0,0,87,69,66,80,86,80,56,76,17,0,0,0,
++    47,1,128,0,16,7,208,163,254,246,162,128,129,136,232,127,0,0
++  };
++  const auto path = root + "/valid.webp";
++  FILE *file = fopen(path.c_str(), "wb");
++  assert(file && fwrite(webp, 1, sizeof(webp), file) == sizeof(webp));
++  fclose(file);
++  { PictureData data; DecodePicture(path, data);
++    assert(data.ready && data.error.empty() && data.pixels && data.width == 2 && data.height == 3);
++    assert(data.pixels[0] == 23 && data.pixels[1] == 71 && data.pixels[2] == 191 && data.pixels[3] == 128); }
++  { PictureData data; DecodePictureThumbnail(path, 1, 1, data);
++    assert(data.ready && data.error.empty() && data.pixels && data.width == 1 && data.height == 1);
++    assert(data.original_width == 2 && data.original_height == 3); }
++  file = fopen(path.c_str(), "wb");
++  assert(file && fwrite(webp, 1, 12, file) == 12);
++  fclose(file);
++  { PictureData data; DecodePicture(path, data);
++    assert(data.ready && !data.pixels && data.error.find("WebP") != std::string::npos); }
+   WritePng(root + "/valid.png", 2, 3);
+   { PictureData data; DecodePicture(root + "/valid.png", data);
+     assert(data.ready && data.error.empty() && data.pixels && data.width == 2 && data.height == 3);
+@@ -71,5 +92,6 @@
+   { PictureData data; DecodePicture(root + "/broken.png", data); assert(data.ready && !data.pixels && !data.error.empty()); }
+   { FILE *file = fopen((root + "/empty.jpg").c_str(), "wb"); assert(file); fclose(file); }
+   { PictureData data; DecodePicture(root + "/empty.jpg", data); assert(data.ready && !data.pixels && !data.error.empty()); }
+-  printf("Picture decoder tests passed. Fixtures: %s\n", folder);
++  std::filesystem::remove_all(root);
++  puts("PNG, JPEG and WebP decoder tests passed.");
+ }
+--- /dev/null
++++ b/aeraui/tests/root_non_ab_actions_test.py
+@@ -0,0 +1,63 @@
++#!/usr/bin/env python3
++"""Compile and execute the native init_boot confirmation handlers using a UI spy."""
++import os
++from pathlib import Path
++import subprocess
++import tempfile
++
++source = (Path(__file__).resolve().parents[1] / "scenes/root_manager_scene.cpp").read_text()
++start = source.index("void ConfirmPatch(")
++end = source.index("void ConfirmManagerAction(", start)
++handlers = source[start:end]
++prefix = r'''
++#include <cassert>
++#include <functional>
++#include <string>
++namespace root {
++enum class Job { kPatch, kRollback };
++struct Request { Job job; int provider = 0; std::string slot; };
++struct Release { bool available = false, bundled = false; std::string version, asset_name; };
++Release CachedRelease(int) { return {}; }
++const char *ProviderName(int) { return "test"; }
++}
++namespace i18n {
++template<class... Args> std::string Format(const char *s, Args...) { return s; }
++const char *Translate(const char *s) { return s; }
++}
++struct RootUi {
++  bool has_slots = false;
++  struct { bool kmi_supported = true, init_boot_available = true, storage_ready = true;
++           std::string error, kmi; } device;
++  int screen = 0, provider = 0;
++  std::string slot = "a";
++};
++std::string last_title;
++int confirmation_count = 0;
++void Sheet(int, const std::string &title, const std::string &, std::function<void()> action = {}) {
++  last_title = title;
++  confirmation_count += bool(action);
++}
++void Start(RootUi *, const root::Request &) { assert(false); }
++'''
++suffix = r'''
++int main() {
++  RootUi r8s;
++  ConfirmPatch(&r8s);
++  assert(last_title == "Cannot patch this kernel" && confirmation_count == 0);
++  last_title.clear();
++  ConfirmRollback(&r8s);
++  assert(last_title.empty() && confirmation_count == 0);
++  r8s.has_slots = true;
++  ConfirmPatch(&r8s);
++  ConfirmRollback(&r8s);
++  assert(confirmation_count == 2);
++}
++'''
++with tempfile.TemporaryDirectory() as folder:
++    code = Path(folder) / "root_confirmation.cpp"
++    executable = Path(folder) / "root_confirmation"
++    code.write_text(prefix + handlers + suffix)
++    subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-Wall", "-Wextra", "-Werror",
++                    str(code), "-o", str(executable)], check=True)
++    subprocess.run([str(executable)], check=True)
++print("Native handlers: non-A/B opens no patch or rollback confirmation; A/B retains both.")
+--- /dev/null
++++ b/backup_archive_set.hpp
+@@ -0,0 +1,69 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++#pragma once
++
++#include <array>
++#include <cerrno>
++#include <dirent.h>
++#include <fcntl.h>
++#include <string>
++#include <string_view>
++#include <sys/stat.h>
++#include <vector>
++
++namespace sleepyhead {
++// TWRP appends a thread number and a two-digit archive index. A gap
++// between threads is normal, but a missing part inside a thread is not.
++inline std::vector<std::string> BackupArchives(const std::string &path) {
++  struct stat single {};
++  if (lstat(path.c_str(), &single) == 0)
++    return S_ISREG(single.st_mode) ? std::vector<std::string>{path} : std::vector<std::string>{};
++  if (errno != ENOENT) return {};
++
++  const auto slash = path.rfind('/');
++  const std::string folder = slash == path.npos ? "." : path.substr(0, slash + 1);
++  const std::string prefix = slash == path.npos ? path : path.substr(slash + 1);
++  DIR *dir = opendir(folder.c_str());
++  if (!dir) return {};
++
++  std::array<bool, 1000> present{};
++  std::array<bool, 1000> sidecars{};
++  bool valid = true;
++  for (;;) {
++    errno = 0;
++    const dirent *entry = readdir(dir);
++    if (!entry) {
++      valid = errno == 0;
++      break;
++    }
++    const std::string_view name(entry->d_name);
++    if (name.size() < prefix.size() + 3 || name.substr(0, prefix.size()) != prefix) continue;
++    const auto suffix = name.substr(prefix.size(), 3);
++    if (suffix.find_first_not_of("0123456789") != suffix.npos) continue;
++    const auto tail = name.substr(prefix.size() + 3);
++    const size_t index = (suffix[0] - '0') * 100 + (suffix[1] - '0') * 10 + suffix[2] - '0';
++    if (tail.empty()) {
++      struct stat part {};
++      if (fstatat(dirfd(dir), entry->d_name, &part, AT_SYMLINK_NOFOLLOW) != 0 ||
++          !S_ISREG(part.st_mode)) {
++        valid = false;
++        break;
++      }
++      present[index] = true;
++    } else if (tail == ".md5" || tail == ".md5sum" || tail == ".sha2" || tail == ".sha256") {
++      sidecars[index] = true;
++    }
++  }
++  closedir(dir);
++  if (!valid || !present[0]) return {};
++
++  std::vector<std::string> parts;
++  for (size_t i = 0; i < present.size(); ++i) {
++    if (sidecars[i] && !present[i]) return {};
++    if (!present[i]) continue;
++    if (i % 100 != 0 && !present[i - 1]) return {};
++    const auto number = std::to_string(1000 + i);
++    parts.push_back(path + number.substr(1));
++  }
++  return parts;
++}
++}  // namespace sleepyhead
+--- a/twrpDigestDriver.cpp
++++ b/twrpDigestDriver.cpp
+@@ -25,6 +25,7 @@
+ #include "partitions.hpp"
+ #include "set_metadata.h"
+ #include "twrpDigestDriver.hpp"
++#include "backup_archive_set.hpp"
+ #include "twrp-functions.hpp"
+ #include "twcommon.h"
+ #include "variables.h"
+@@ -110,18 +111,13 @@
+ 
+ bool twrpDigestDriver::Check_Digest(string Full_Filename, bool required) {
+ 	sync();
+-	if (TWFunc::Path_Exists(Full_Filename)) {
+-		return Check_File_Digest(Full_Filename, required);
+-	}
+-	for (int index = 0; index < 1000; ++index) {
+-		char suffix[4];
+-		snprintf(suffix, sizeof(suffix), "%03d", index);
+-		const string split_filename = Full_Filename + suffix;
+-		if (!TWFunc::Path_Exists(split_filename)) {
+-			if (index == 0) gui_err("Backup archive is missing.");
+-			return index != 0;
+-		}
+-		if (!Check_File_Digest(split_filename, required)) return false;
++	const auto archives = sleepyhead::BackupArchives(Full_Filename);
++	if (archives.empty()) {
++		gui_err("Backup archive is missing or incomplete.");
++		return false;
++	}
++	for (const auto &archive : archives) {
++		if (!Check_File_Digest(archive, required)) return false;
+ 	}
+ 	return true;
+ }
+@@ -189,29 +185,13 @@
+ 
+ 	TWFunc::GUI_Operation_Text(TW_GENERATE_DIGEST_TEXT, gui_parse_text("{@generating_digest1}"));
+ 	gui_msg("generating_digest2= * Generating digest...");
+-	if (TWFunc::Path_Exists(Full_Filename)) {
+-		if (!Write_Digest(Full_Filename))
+-			return false;
+-	} else {
+-		char filename[512];
+-		int index = 0;
+-		sprintf(filename, "%s%03i", Full_Filename.c_str(), index);
+-		while (index < 1000) {
+-			string digest_src(filename);
+-			if (TWFunc::Path_Exists(filename)) {
+-				if (!Write_Digest(filename))
+-					return false;
+-				}
+-				else
+-					break;
+-				index++;
+-				sprintf(filename, "%s%03i", Full_Filename.c_str(), index);
+-			}
+-			if (index == 0) {
+-				LOGERR("Backup file: '%s' not found!\n", filename);
+-					return false;
+-			}
+-			gui_msg("digest_created= * Digest Created.");
++	const auto archives = sleepyhead::BackupArchives(Full_Filename);
++	if (archives.empty()) {
++		LOGERR("Backup archive '%s' is missing or incomplete.\n", Full_Filename.c_str());
++		return false;
++	}
++	for (const auto &archive : archives) {
++		if (!Write_Digest(archive)) return false;
+ 	}
+ 	return true;
+ }
