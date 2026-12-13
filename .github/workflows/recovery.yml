@@ -114,8 +114,19 @@ jobs:
           cd "$RUNNER_TEMP/android"
           native="$GITHUB_WORKSPACE/QuantumROM/patches/coloros/ota/recovery/native"
           python3 "$native/prepare.py" "$PWD" "$TARGET"
+          # Keep memory available for the runner while Soong generates the graph.
+          swap_kib=$(awk '/^SwapTotal:/ {print $2}' /proc/meminfo)
+          if (( swap_kib < 8 * 1024 * 1024 )); then
+            swap_file="$RUNNER_TEMP/recovery-build.swap"
+            sudo install -m 0600 /dev/null "$swap_file"
+            sudo dd if=/dev/zero of="$swap_file" bs=1M count=8192 status=none
+            sudo mkswap "$swap_file"
+            sudo swapon "$swap_file"
+          fi
+          free -h
+          cpus=$(python3 -c 'import os; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:2])))')
           export ALLOW_MISSING_DEPENDENCIES=true
-          bash -eo pipefail -c 'source build/envsetup.sh; lunch "twrp_$TARGET-bp2a-eng"; m adbd recoveryimage -j"$(nproc)"'
+          taskset -c "$cpus" nice -n 10 bash -eo pipefail -c 'source build/envsetup.sh; lunch "twrp_$TARGET-bp2a-eng"; m adbd recoveryimage -j2'
 
       - name: Check boot image and the target's signature anchor
         run: |
