@@ -3,6 +3,7 @@
 #include <lvgl.h>
 
 #include "design.hpp"
+#include "sleepyhead-art.hpp"
 #include "wallpaper.hpp"
 
 namespace aeraui {
@@ -55,7 +56,7 @@ void BuildBootScene(lv_obj_t *screen, ActionCallback callback, void *context) {
   lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
   lv_obj_update_layout(screen);
   lv_obj_t *image = nullptr;
-  if (wallpaper::AttachLock(screen, "/res/sleepyhead/splash.png", 0, {})) {
+  if (wallpaper::AttachLock(screen, sleepyhead_art::kSplash, 0, {})) {
     image = lv_obj_get_child(screen, 0);
     lv_obj_update_layout(image);
     lv_obj_set_style_transform_pivot_x(image, lv_obj_get_width(image) / 2, 0);
@@ -67,7 +68,14 @@ void BuildBootScene(lv_obj_t *screen, ActionCallback callback, void *context) {
   const int width = lv_obj_get_width(screen);
   lv_obj_set_style_text_font(title, design::UiFont(
       width >= 720 ? &lv_font_montserrat_48 : &lv_font_montserrat_28), 0);
-  lv_obj_align(title, LV_ALIGN_CENTER, 0, lv_obj_get_height(screen) / 8);
+  const int height = lv_obj_get_height(screen);
+  // The baseline follows the original mobile showcase composition.
+  if (image != nullptr && width <= height) {
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, lv_obj_get_y(image) +
+                 lv_obj_get_height(image) * 395 / 1000);
+  } else {
+    lv_obj_align(title, LV_ALIGN_CENTER, 0, image == nullptr ? 0 : height / 8);
+  }
   auto *boot = new BootScene{image, title, callback, context};
   boot_screen = screen;
   lv_obj_set_user_data(screen, boot);

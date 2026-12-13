@@ -29,8 +29,14 @@ THEME_FILES = {
     'twres/images/checkbox_true.png': 'images/checkbox_true.png',
     'twres/fonts/Manrope-Medium.ttf': 'Manrope-Medium.ttf',
 }
+NATIVE_THEME_FILES = {
+    'res/sleepyhead/splash.png': 'images/sleepyhead-splash.png',
+    'res/sleepyhead/Manrope-Medium.ttf': 'Manrope-Medium.ttf',
+    'res/sleepyhead/manrope-license.txt': 'manrope-license.txt',
+}
 REQUIRED = {OTA_CERTIFICATE, RECOVERY_BINARY, 'prop.default', 'default.prop', 'system/etc/prop.default',
-            'twres/splash.xml', 'twres/ui.xml', 'twres/portrait.xml', *THEME_FILES}
+            'twres/splash.xml', 'twres/ui.xml', 'twres/portrait.xml',
+            *THEME_FILES, *NATIVE_THEME_FILES}
 
 
 def read_ramdisk(image, target):
@@ -90,7 +96,7 @@ def ramdisk_files(archive):
     raise RuntimeError('Recovery ramdisk trailer is missing')
 
 
-def verify(image, target, require_theme=False):
+def verify(image, target, require_theme=False, require_native_theme=False):
     files = ramdisk_files(read_ramdisk(image, target))
     if files.get(OTA_CERTIFICATE) != (0o100644, ota_trust.archive_bytes(target)):
         raise RuntimeError('Recovery does not contain the expected target OTA certificate')
@@ -107,8 +113,8 @@ def verify(image, target, require_theme=False):
                 identities.add(value.decode())
     if identities != {target}:
         raise RuntimeError(f'Recovery target differs from {target}: {sorted(identities)}')
+    theme = Path(__file__).resolve().parent / 'theme'
     if require_theme:
-        theme = Path(__file__).resolve().parent / 'theme'
         for name, source in THEME_FILES.items():
             if files.get(name, (0, None))[1] != (theme / source).read_bytes():
                 raise RuntimeError(f'Recovery theme asset is missing or differs: {name}')
@@ -116,13 +122,17 @@ def verify(image, target, require_theme=False):
                            ('portrait', b'sleepyhead_settings_more')):
             if mark not in files.get(f'twres/{name}.xml', (0, b''))[1]:
                 raise RuntimeError(f'Recovery theme definition is missing or differs: {name}')
+    if require_native_theme:
+        for name, source in NATIVE_THEME_FILES.items():
+            if files.get(name, (0, None))[1] != (theme / source).read_bytes():
+                raise RuntimeError(f'Native recovery theme asset is missing or differs: {name}')
     with image.open('rb') as source:
         image_hash = hashlib.file_digest(source, 'sha256').hexdigest()
     certificate = ota_trust.certificate_der(ota_trust.certificate_path(target))
     return {'target': target, 'imageBytes': image.stat().st_size, 'imageSha256': image_hash,
             'certificateSha256': hashlib.sha256(certificate).hexdigest(),
             'recoveryBinarySha256': hashlib.sha256(executable).hexdigest(),
-            'sleepyheadThemeVerified': require_theme, 'hardwareQualified': False}
+            'sleepyheadThemeVerified': require_theme or require_native_theme, 'hardwareQualified': False}
 
 
 if __name__ == '__main__':
@@ -130,8 +140,9 @@ if __name__ == '__main__':
     parser.add_argument('target', choices=ota_trust.TARGETS)
     parser.add_argument('image', type=Path)
     parser.add_argument('--require-theme', action='store_true')
+    parser.add_argument('--require-native-theme', action='store_true')
     args = parser.parse_args()
     try:
-        print(json.dumps(verify(args.image, args.target, args.require_theme), indent=2))
+        print(json.dumps(verify(args.image, args.target, args.require_theme, args.require_native_theme), indent=2))
     except (RuntimeError, OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'Recovery verification: {error}\n')

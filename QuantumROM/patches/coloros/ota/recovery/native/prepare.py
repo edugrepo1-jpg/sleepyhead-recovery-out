@@ -35,21 +35,26 @@ LABELS = {
 }
 
 DARK = {
-    "Canvas": "07162b", "Topbar": "0b1e39", "Panel": "102641", "PanelStrong": "142e4d",
-    "PanelPressed": "1b3a61", "Inset": "0a1b32", "Line": "294766", "LineBright": "6c9bc7",
-    "Text": "ffffff", "Muted": "afc6de", "MutedStrong": "deecff", "Dim": "92aeca",
-    "MainTop": "0b1e39", "MainBottom": "07162b", "MainCanvas": "07162b",
-    "MainPanel": "102641", "MainSheet": "142e4d", "MainLine": "294766",
-    "OnAccent": "ffffff", "AccentPressed": "193c6c", "AccentSoft": "142e4d", "MainSelected": "1b3a61",
-    "Red": "ff898d", "Green": "7ee0b7", "Cyan": "91ceff", "Amber": "ffbc84", "Violet": "8abaff",
+    "Canvas": "090d16", "Topbar": "0e1422", "Panel": "161d2c", "PanelStrong": "1e273a",
+    "PanelPressed": "26334d", "Inset": "0e131e", "Line": "2b364d", "LineBright": "4b638a",
+    "Text": "f8fafc", "Muted": "cbd5e1", "MutedStrong": "e2e8f0", "Dim": "94a3b8",
+    "MainTop": "19162f", "MainBottom": "101727", "MainCanvas": "101727",
+    "MainPanel": "191f31", "MainSheet": "222b41", "MainLine": "343d59",
+    "OnAccent": "ffffff", "AccentPressed": "2563eb", "AccentSoft": "172554", "MainSelected": "1e3a8a",
+    "Red": "f87171", "Green": "34d399", "Cyan": "38bdf8", "Amber": "fbbf24", "Violet": "a5b4fc",
 }
 LIGHT = {
-    "Canvas": "ffffff", "Topbar": "ffffff", "Panel": "ffffff", "PanelStrong": "f0f7ff",
-    "PanelPressed": "dfedff", "Inset": "f3f8ff", "Line": "d6e4f5", "LineBright": "9ebad9",
-    "Text": "151321", "Muted": "405670", "MutedStrong": "1d3553", "Dim": "506980",
-    "MainTop": "ffffff", "MainBottom": "fff2e8", "MainCanvas": "ffffff",
-    "MainPanel": "f8fbff", "MainSheet": "ffffff", "MainLine": "d6e4f5", "OnAccent": "ffffff",
-    "Red": "9b2435", "Green": "166a49", "Cyan": "17577b", "Amber": "92421b", "Violet": "214b86",
+    "Canvas": "f4f7fc", "Topbar": "f4f7fc", "Panel": "ffffff", "PanelStrong": "eef4fc",
+    "PanelPressed": "e1ecfa", "Inset": "ebf2fc", "Line": "cbd9ec", "LineBright": "8fb2e0",
+    "Text": "101726", "Muted": "43536b", "MutedStrong": "1e293b", "Dim": "687a94",
+    "MainTop": "f9f6ff", "MainBottom": "e7effa", "MainCanvas": "f4f7fc",
+    "MainPanel": "ffffff", "MainSheet": "ffffff", "MainLine": "d5dff0", "OnAccent": "ffffff",
+    "Red": "b91c35", "Green": "0d7550", "Cyan": "075e8e", "Amber": "994a0c", "Violet": "5140ae",
+}
+OLED = {
+    "Panel": "0e1118", "PanelStrong": "151a23", "PanelPressed": "202838", "Inset": "080a0f",
+    "Line": "2d3544", "LineBright": "506481", "MainPanel": "0e1118",
+    "MainSheet": "151a23", "MainLine": "2d3544",
 }
 
 
@@ -83,7 +88,8 @@ def palette(source):
                               for name in status_colors))
     light_start = source.index("inline void ApplySurfaceMode")
     dark_start = source.index("  } else {", light_start)
-    end = source.index("inline void ApplyAppearanceMode", dark_start)
+    oled_start = source.index("inline void ApplyAppearanceMode", dark_start)
+    end = source.index("inline void ApplySurfaceStyle", oled_start)
 
     def colors(text, values):
         for name, value in values.items():
@@ -91,12 +97,14 @@ def palette(source):
         return text
 
     prelude = colors(source[:light_start], DARK | LIGHT)
-    prelude = replace_once(prelude, "kDefaultAccentRgb = 0x16c8ff", "kDefaultAccentRgb = 0x214b86")
-    source = prelude + colors(source[light_start:dark_start], LIGHT) + colors(
-        source[dark_start:end], DARK) + source[end:]
+    prelude = replace_once(prelude, "kDefaultAccentRgb = 0x16c8ff", "kDefaultAccentRgb = 0x1677ff")
+    source = (prelude + colors(source[light_start:dark_start], LIGHT)
+              + colors(source[dark_start:oled_start], DARK)
+              + colors(source[oled_start:end], OLED) + source[end:])
     source = replace_once(source, "  kAccentRgb = rgb;\n  kAccent = Color(rgb);",
                           "  kAccentRgb = rgb;\n"
-                          "  if (!IsLightMode() && rgb == kDefaultAccentRgb) rgb = 0x92c7ff;\n"
+                          "  if (!IsLightMode() && rgb == kDefaultAccentRgb)\n"
+                          "    rgb = kAppearanceMode == 2 ? 0x4da3ff : 0x3b82f6;\n"
                           "  kAccent = Color(rgb);\n"
                           "  kOnAccent = Color(lv_color_luminance(kAccent) >= 150 ? 0x07162b : 0xffffff);")
     source = replace_once(source, "lv_obj_set_style_bg_color(slider, kText, LV_PART_KNOB);",
@@ -110,12 +118,34 @@ def palette(source):
   if (wallpaper::Attach(screen)) return;
   lv_obj_set_style_bg_color(screen, kMainTop, 0);
   lv_obj_set_style_bg_grad_color(screen, kMainBottom, 0);
-  lv_obj_set_style_bg_main_stop(screen, IsLightMode() ? 170 : 0, 0);
+  lv_obj_set_style_bg_main_stop(screen, 0, 0);
   lv_obj_set_style_bg_grad_stop(screen, 255, 0);
   if (kAppearanceMode != 2) lv_obj_set_style_bg_grad_dir(screen, LV_GRAD_DIR_VER, 0);
 }
 
-''' + source[finish:]
+''' + (
+        source[finish:]
+        .replace('int32_t radius = 28', 'int32_t radius = 44')
+        .replace('lv_obj_set_style_bg_opa(object, kLightMode ? LV_OPA_80 : LV_OPA_70, 0);',
+                 'lv_obj_set_style_bg_opa(object, kLightMode ? 217 : 191, 0);')
+        .replace('      lv_obj_set_style_border_opa(object, LV_OPA_50, 0);',
+                 '''      lv_obj_set_style_border_color(object, kLightMode ? Color(0xffffff) : kLineBright, 0);
+      lv_obj_set_style_border_opa(object, kLightMode ? LV_OPA_90 : LV_OPA_40, 0);
+      lv_obj_set_style_shadow_color(object, kLightMode ? Color(0x757db0) : Color(0x000000), 0);
+      lv_obj_set_style_shadow_width(object, 18, 0);
+      lv_obj_set_style_shadow_offset_y(object, 6, 0);
+      lv_obj_set_style_shadow_opa(object, kLightMode ? LV_OPA_10 : LV_OPA_20, 0);''')
+        .replace('lv_obj_set_style_blur_radius(object, 16, 0);',
+                 'lv_obj_set_style_blur_radius(object, 22, 0);')
+        .replace('lv_obj_set_style_radius(object, 24, 0);',
+                 'lv_obj_set_style_radius(object, LV_RADIUS_CIRCLE, 0);')
+        .replace('lv_obj_set_style_transform_scale(object, 253, LV_STATE_PRESSED);',
+                 'lv_obj_set_style_transform_scale(object, 248, LV_STATE_PRESSED);')
+        .replace('lv_anim_set_duration(&move, 280);',
+                 'lv_anim_set_duration(&move, 300);')
+        .replace('lv_anim_set_path_cb(&move, lv_anim_path_ease_out);',
+                 'lv_anim_set_path_cb(&move, lv_anim_path_overshoot);')
+    )
 
 
 def web_brand(source):
@@ -135,8 +165,8 @@ def mirror_brand(source):
                           '<span class="a" aria-hidden="true">☾</span><span class="title">Project Sleepyhead</span>')
     source = source.replace('alt="Live AERA display"', 'alt="Sleepyhead recovery screen"')
     source = source.replace("Pair with AERA", "Pair with Sleepyhead")
-    source = source.replace("#0b0e12", "#07162b").replace("#23d4e7", "#92c7ff")
-    source = source.replace("#1b2630", "#1d416e").replace("#171c22", "#102641")
+    source = source.replace("#0b0e12", "#090d16").replace("#23d4e7", "#3b82f6")
+    source = source.replace("#1b2630", "#26334d").replace("#171c22", "#161d2c")
     return source
 
 
@@ -280,8 +310,51 @@ def inherited_scene(original, filename):
     return original.split("#include", 1)[0] + (HERE / filename).read_text(encoding="utf-8")
 
 
+def home_scene(source):
+    source = replace_once(source, '#include "desktop_icon.hpp"',
+                          '#include "desktop_icon.hpp"\n#include "sleepyhead-art.hpp"\n'
+                          '#include "root/root_manager.hpp"')
+    source = replace_once(source, '}  // namespace\n\nvoid BuildHomeAppearancePreview',
+                          (HERE / "home-hero.inc").read_text(encoding="utf-8")
+                          + '\n}  // namespace\n\nvoid BuildHomeAppearancePreview')
+    source = replace_once(source,
+                          '  Header(screen, "Home", "Your recovery apps, files and extensions.", callback, context);',
+                          '''  const bool portrait_hero = !Landscape(screen) && lv_obj_get_height(screen) >= 2800;
+  if (portrait_hero) {
+    MainBackground(screen);
+    AttachStatusBar(screen, callback, context, StatusBarAction::kNone, true);
+    SleepyheadHero(screen, PageWidth(screen));
+  } else {
+    Header(screen, "Home", "Your recovery apps, files and extensions.", callback, context);
+  }''')
+    start = source.index('  const int page_width = PageWidth(screen);\n  const int app_card_width')
+    end = source.index('  auto *extensions = Label(screen, "INSTALLED PLUGINS"', start)
+    fallback = "\n".join("  " + line if line else line for line in source[start:end].splitlines()[1:])
+    source = source[:start] + '''  const int page_width = PageWidth(screen);
+  if (portrait_hero) {
+    SleepyheadControls(screen, page_width, callback, context);
+  } else {
+''' + fallback + '\n  }\n  const int plugins_top = portrait_hero ? 1984 : 1378;\n' + source[end:]
+    for before, after in (
+        ("extensions, 80, 1320", "extensions, 80, plugins_top - 58"),
+        ("64, 1378, page_width", "64, plugins_top, page_width"),
+        ("empty, 64, 1378", "empty, 64, plugins_top"),
+    ):
+        source = replace_once(source, before, after)
+    source = replace_once(source, '  const int grid_height = grid_columns == 5 ? 1320 : 1050;',
+                          '''  const int dock_top = lv_obj_get_height(screen) - NavigationHeight(screen);
+  const int available_height = dock_top - plugins_top - 32;
+  const int grid_height = std::clamp(available_height, 1, grid_columns == 5 ? 1320 : 1050);''')
+    source = source.replace('"Build AERA your way"', '"No plugins installed"')
+    source = source.replace(
+        '"Install the browser now. Audio and GPU extensions can follow without growing recovery.img."',
+        '"Browse the Plugin Manager to add features to the recovery."')
+    return source.replace('"Run recovery commands in the built-in AERA shell."',
+                          '"Run recovery commands in the built-in shell."')
+
+
 def preferences(source):
-    source = source.replace("0x16c8ff", "0x214b86").replace('"16c8ff"', '"214b86"')
+    source = source.replace("0x16c8ff", "0x1677ff").replace('"16c8ff"', '"1677ff"')
     source = replace_once(source, "if (stored.empty()) return SurfaceStyle::kSolid;",
                           "if (stored.empty()) return SurfaceStyle::kFrosted;")
     source = replace_once(source, '  return theme == "light" ? AppearanceMode::kLight',
@@ -449,6 +522,22 @@ def user_catalog(source):
             entries = {}
         translations[english] = entries | {"en": english, "pt_BR": portuguese}
     portuguese_actions = {
+        "Install": "Instalar",
+        "ZIPs and images": "ZIPs e imagens",
+        "Choose partitions to erase": "Escolha as partições",
+        "Recovery updates": "Atualizar recovery",
+        "Project Sleepyhead catalog": "Catálogo Project Sleepyhead",
+        "Root Manager": "Root e módulos",
+        "KernelSU modules": "Módulos KernelSU",
+        "Install packages over USB": "Instale pacotes por USB",
+        "PC connection": "Conexão com o PC",
+        "Transfer files and mirror": "Arquivos e espelhamento",
+        "Android, recovery and more": "Android, recovery e mais",
+        "Plugin Manager": "Gerenciador de plugins",
+        "Open Plugin Manager": "Abrir gerenciador de plugins",
+        "No plugins installed": "Nenhum plugin instalado",
+        "Browse the Plugin Manager to add features to the recovery.": "Adicione funções ao recovery pelo gerenciador de plugins.",
+        "Run recovery commands in the built-in shell.": "Execute comandos no terminal do recovery.",
         "Wipe": "Limpar",
         "Wipe partitions": "Apagar partições",
         "Format Data": "Formatar dados",
@@ -573,6 +662,7 @@ def prepare(android, target):
     subprocess.run(["git", "-C", core, "apply", "--check", restore_patch], check=True)
     transforms = {
         DESIGN: palette,
+        "aeraui/scenes/launcher_scene.cpp": home_scene,
         BOOT: lambda text: inherited_scene(text, "boot-scene.inc"),
         LOGO: lambda text: inherited_scene(text, "logo.inc"),
         "aeraui/scenes/about_scene.cpp": about_brand,
@@ -638,6 +728,10 @@ def prepare(android, target):
                      "AERA_EXTRA_LANGUAGES := true\n"
                      "AERA_ENABLE_ROOT_MANAGER := 1\nAERA_ENABLE_WLAN := 1\n"
                      "AERA_INCLUDE_CRYPTO := true\nAERA_INCLUDE_CRYPTO_FBE := true\n")
+        if target == "r8s":
+            stream.write("AERA_UI_ADAPTIVE_RESOLUTION := true\n"
+                         "AERA_SCREEN_W := 1080\nAERA_SCREEN_H := 2400\n"
+                         "AERA_STATUS_H := 165\n")
     ramdisk = device / "recovery/root"
     destination = ramdisk / "res/sleepyhead"
     destination.mkdir(parents=True, exist_ok=True)
@@ -646,6 +740,7 @@ def prepare(android, target):
     shutil.copyfile(HERE.parent / "theme/Manrope-Medium.ttf", destination / "Manrope-Medium.ttf")
     shutil.copyfile(HERE.parent / "theme/manrope-license.txt", destination / "manrope-license.txt")
     shutil.copyfile(HERE / "sleepyhead-mark.inc", core / Path(LOGO).parent / "sleepyhead-mark.inc")
+    shutil.copyfile(HERE / "sleepyhead-art.hpp", core / Path(DESIGN).parent / "sleepyhead-art.hpp")
     shutil.copyfile(HERE / "ota-descriptor.hpp", core / "twrpinstall/sleepyhead-ota-descriptor.hpp")
     shutil.copyfile(HERE / "sideload-phase.hpp", core / "twrpinstall/sleepyhead-sideload-phase.hpp")
     package_header = (HERE / "ota-package.hpp.in").read_text(encoding="utf-8")
