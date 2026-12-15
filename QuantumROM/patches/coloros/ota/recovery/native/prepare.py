@@ -306,6 +306,68 @@ def verified_package(source):
         "}\n")
 
 
+def ota_startup_args(source):
+    source = replace_once(source, '#include "startupArgs.hpp"',
+                          '#include "startupArgs.hpp"\n#include "sleepyhead-ota-handoff.hpp"')
+    return replace_once(source, '\tint index;\n', '''	// Managed OTAs are handled by the native installer, before the interactive menu.
+	bool managed = false;
+	for (const auto& argument : args) {
+		const std::string_view value(argument);
+		if (value.substr(0, sleepyhead::kUpdateArgument.size()) != sleepyhead::kUpdateArgument) continue;
+		const auto path = value.substr(sleepyhead::kUpdateArgument.size());
+		if (path.substr(0, sleepyhead::kStagedOtaDirectory.size()) != sleepyhead::kStagedOtaDirectory) continue;
+		if (managed || !sleepyhead::IsStagedOtaPath(path)) {
+			managed_ota_path.clear();
+			LOGERR("Sleepyhead OTA refused an invalid or duplicate startup argument\\n");
+			return;
+		}
+		managed_ota_path = path;
+		managed = true;
+	}
+	if (managed) {
+		LOGINFO("Sleepyhead OTA received a managed startup package\\n");
+		return;
+	}
+	int index;
+''')
+
+
+def ota_startup_recovery(source):
+    source = replace_once(source, '#include "startupArgs.hpp"',
+                          '#include "startupArgs.hpp"\n#include "sleepyhead-ota-handoff.hpp"'
+                          '\n#include "twinstall.h"\n#include "twinstall/install.h"')
+    source = replace_once(source, 'bool skip_decryption, bool soft_switch) {',
+                          'bool skip_decryption, bool soft_switch, const std::string& managed_ota_path) {')
+    source = replace_once(source, '\tDecrypt_Page(skip_decryption, datamedia);',
+                          '\tDecrypt_Page(skip_decryption || !managed_ota_path.empty(), datamedia);')
+    source = replace_once(source, '\t// Run any outstanding OpenRecoveryScript\n', '''	if (!managed_ota_path.empty()) {
+		struct stat package_info{};
+		char* canonical = realpath(managed_ota_path.c_str(), nullptr);
+		const bool valid = sleepyhead::IsStagedOtaPath(managed_ota_path) && canonical != nullptr &&
+		    managed_ota_path == canonical && lstat(canonical, &package_info) == 0 &&
+		    S_ISREG(package_info.st_mode) && package_info.st_uid == 1000 &&
+		    (package_info.st_mode & 0777) == 0600;
+		free(canonical);
+		if (!valid) {
+			LOGERR("Sleepyhead OTA staged package is unavailable or has unexpected ownership\\n");
+		} else {
+			int wipe_cache = 0;
+			LOGINFO("Sleepyhead OTA starting signed installation at boot\\n");
+			const int status = TWinstall_zip(managed_ota_path.c_str(), &wipe_cache);
+			LOGINFO("Sleepyhead OTA installation result: %d\\n", status);
+			TWFunc::Update_Log_File();
+			if (status == INSTALL_SUCCESS) TWFunc::tw_reboot(rb_system);
+		}
+	}
+
+	// Run any outstanding OpenRecoveryScript
+''')
+    source = replace_once(source, '\tif ((DataManager::GetIntValue(TW_IS_ENCRYPTED) == 0 || skip_decryption',
+                          '\tif (managed_ota_path.empty() && (DataManager::GetIntValue(TW_IS_ENCRYPTED) == 0 || skip_decryption')
+    return replace_once(source, '\t\t\tstartup.Get_Aera_Soft_Switch());',
+                        '\t\t\tstartup.Get_Aera_Soft_Switch(), startup.managed_ota_path);')
+
+
 def inherited_scene(original, filename):
     return original.split("#include", 1)[0] + (HERE / filename).read_text(encoding="utf-8")
 
@@ -1146,6 +1208,10 @@ def prepare(android, target):
         MIRROR: mirror_brand,
         "twrpinstall/twinstall.cpp": lambda text: installer_safety(legacy_zip_gate(text)),
         "twrpinstall/install.cpp": verified_package,
+        "startupArgs.cpp": ota_startup_args,
+        "startupArgs.hpp": lambda text: replace_once(text, "\tvoid parse(int *argc, char ***argv);",
+                                                       "\tstd::string managed_ota_path;\n\tvoid parse(int *argc, char ***argv);"),
+        "twrp.cpp": ota_startup_recovery,
         "twrpinstall/adb_install.cpp": lambda text: preserve_sideload_signal_policy(adb_sideload(text)),
         "install/adb_install.cpp": preserve_sideload_signal_policy,
         "aeraui/scenes/lock_scene.cpp": lock_brand,
@@ -1187,6 +1253,7 @@ def prepare(android, target):
     shutil.copyfile(HERE / "sleepyhead-mark.inc", core / Path(LOGO).parent / "sleepyhead-mark.inc")
     shutil.copyfile(HERE / "sleepyhead-art.hpp", core / Path(DESIGN).parent / "sleepyhead-art.hpp")
     shutil.copyfile(HERE / "ota-descriptor.hpp", core / "twrpinstall/sleepyhead-ota-descriptor.hpp")
+    shutil.copyfile(HERE / "ota-handoff.hpp", core / "sleepyhead-ota-handoff.hpp")
     shutil.copyfile(HERE / "sideload-phase.hpp", core / "twrpinstall/sleepyhead-sideload-phase.hpp")
     package_header = (HERE / "ota-package.hpp.in").read_text(encoding="utf-8")
     (core / "twrpinstall/sleepyhead-ota-package.hpp").write_text(

@@ -137,6 +137,8 @@ def verify(image, target, require_theme=False, require_native_theme=False):
             if mark not in files.get(f'twres/{name}.xml', (0, b''))[1]:
                 raise RuntimeError(f'Recovery theme definition is missing or differs: {name}')
     if require_native_theme:
+        if b'Sleepyhead OTA starting signed installation at boot\n\0' not in executable:
+            raise RuntimeError('Native Recovery does not contain the managed OTA startup installer')
         for name, source in NATIVE_THEME_FILES.items():
             if files.get(name, (0, None))[1] != (theme / source).read_bytes():
                 raise RuntimeError(f'Native recovery theme asset is missing or differs: {name}')
